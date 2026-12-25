@@ -1,4 +1,4 @@
-"""Module 4: Ready to Scale 201 - Evaluation pipeline, MinIO, DSPA, prompt promotion."""
+"""Module 4: Ready to Scale 201 - Evaluation pipeline, S4, DSPA, prompt promotion."""
 
 from lab_runner.config import Config
 from lab_runner import defaults
@@ -34,20 +34,20 @@ class Scale201Module(Module):
 
         steps: list[Step] = []
 
-        # 1. Install MinIO
+        # 1. Install S4
         steps.append(HelmInstallStep(
-            release_name="minio",
-            chart=defaults.CHART_MINIO,
+            release_name="s4",
+            chart=defaults.CHART_S4,
             namespace=ns,
-            values=defaults.MINIO_VALUES,
-            description="Install MinIO",
+            values=defaults.S4_VALUES,
+            description="Install S4",
         ))
 
-        # 2. Wait for MinIO
+        # 2. Wait for S4
         steps.append(WaitForReadyStep(
-            label="app=minio",
+            label="app=s4",
             namespace=ns,
-            description="Wait for MinIO ready",
+            description="Wait for S4 ready",
         ))
 
         # 3. Install DSPA

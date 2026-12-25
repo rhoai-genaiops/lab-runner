@@ -24,7 +24,7 @@ def _clone_repo(repo_name: str) -> str:
 
 
 def resolve_chart(chart: str) -> str:
-    """Resolve a chart path like 'frontend/chart' or 'charts/minio'.
+    """Resolve a chart path like 'frontend/chart' or 'charts/s4'.
 
     Chart paths use the convention '<repo-or-prefix>/<subdir>'.
     - 'charts/...' lives in the 'genaiops-helmcharts' repo.
@@ -38,7 +38,7 @@ def resolve_chart(chart: str) -> str:
 
     if prefix == "charts":
         repo_name = "genaiops-helmcharts"
-        subdir = chart  # keep full path: charts/minio
+        subdir = chart  # keep full path: charts/s4
     else:
         repo_name = prefix  # e.g. 'frontend', 'backend', 'mcp'
 

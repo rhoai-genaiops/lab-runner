@@ -1,4 +1,4 @@
-"""Gitea and MinIO webhook creation steps."""
+"""Gitea and S4 webhook creation steps."""
 
 import time
 
@@ -11,9 +11,16 @@ from lab_runner.config import Config
 from lab_runner.steps.base import Step, StepResult
 
 
-def _get_minio_password(namespace: str) -> str | None:
-    """Read MinIO root password from the minio-secret in the given namespace."""
-    return oc.get_secret_value("minio-secret", "minio_root_password", namespace)
+_S4_SECRET = "s4-credentials"
+_S4_KEYS = ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "UI_USERNAME", "UI_PASSWORD")
+
+
+def _get_s4_credentials(namespace: str) -> dict[str, str] | None:
+    """Read S3 keys and UI login from the s4-credentials secret (created by deploy-lab)."""
+    values = {k: oc.get_secret_value(_S4_SECRET, k, namespace) for k in _S4_KEYS}
+    if not all(values.values()):
+        return None
+    return values  # type: ignore[return-value]
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
@@ -54,14 +61,15 @@ class CreateGiteaWebhookStep(Step):
             return StepResult.failed(str(e))
 
 
-class ConfigureMinIOWebhookStep(Step):
-    """Configure a MinIO webhook notification for bucket events via the Console API.
+class ConfigureS4WebhookStep(Step):
+    """Configure an S4 bucket notification (webhook) via the S4 REST API.
 
     Steps performed:
-      1. Login to MinIO Console
-      2. Add a webhook event destination (notify_webhook:<webhook_id>)
-      3. Restart MinIO so the new config takes effect
-      4. Subscribe the bucket to PUT events on the webhook ARN
+      1. Log in to the S4 web UI API to get a JWT
+      2. Read the bucket's current notifications
+      3. Add (or replace) the entry with this id and PUT the list back
+
+    S4 applies notifications immediately, no restart is needed.
     """
 
     def __init__(
@@ -75,101 +83,84 @@ class ConfigureMinIOWebhookStep(Step):
         self.bucket = bucket
         self.webhook_id = webhook_id
         self.endpoint_url = endpoint_url
-        self.events = events or ["put"]
+        self.events = events or ["s3:ObjectCreated:*"]
         self.description = description or (
-            f"Configure MinIO webhook '{webhook_id}' on '{bucket}'"
+            f"Configure S4 webhook '{webhook_id}' on '{bucket}'"
         )
-        self.active_description = f"Configuring MinIO webhook {webhook_id}..."
+        self.active_description = f"Configuring S4 webhook {webhook_id}..."
 
-    def _console_url(self, config: Config) -> str:
-        return f"https://minio-ui-{config.toolings_namespace}.{config.cluster_domain}"
+    def _ui_url(self, config: Config) -> str:
+        return f"https://s4-{config.toolings_namespace}.{config.cluster_domain}"
 
-    def _login(self, console_url: str, username: str, password: str) -> tuple[req.Session | None, str]:
-        session = req.Session()
+    def _login(self, ui_url: str, username: str, password: str) -> tuple[str | None, str]:
         try:
-            resp = session.post(
-                f"{console_url}/api/v1/login",
-                json={"accessKey": username, "secretKey": password},
+            resp = req.post(
+                f"{ui_url}/api/auth/login",
+                json={"username": username, "password": password},
                 verify=False,
+                timeout=30,
             )
         except Exception as e:
             return None, f"Connection error: {e}"
-        if resp.status_code not in (200, 204):
+        if resp.status_code != 200:
             return None, f"HTTP {resp.status_code}: {resp.text[:200]}"
-        return session, ""
+        return resp.json().get("token"), ""
 
     def verify(self, config: Config) -> bool:
         return False  # Always run — cheap and idempotent
 
     def run(self, config: Config) -> StepResult:
-        console = self._console_url(config)
+        ui = self._ui_url(config)
 
-        minio_password = _get_minio_password(config.toolings_namespace)
-        if not minio_password:
-            return StepResult.failed("Could not read MinIO password from minio-secret")
+        creds = _get_s4_credentials(config.toolings_namespace)
+        if not creds:
+            return StepResult.failed("Could not read S4 login from the s4-credentials secret")
+        username, password = creds["UI_USERNAME"], creds["UI_PASSWORD"]
 
-        # 1. Login
-        session, login_err = self._login(console, config.username, minio_password)
-        if not session:
-            return StepResult.failed(f"MinIO Console login failed: {login_err}")
-
-        # 2. Add webhook event destination
-        resp = session.put(
-            f"{console}/api/v1/configs/notify_webhook:{self.webhook_id}",
-            json={
-                "key_values": [
-                    {"key": "endpoint", "value": self.endpoint_url},
-                    {"key": "enable", "value": "on"},
-                ]
-            },
-            verify=False,
-        )
-        if resp.status_code not in (200, 204):
-            return StepResult.failed(
-                f"Add webhook endpoint failed: {resp.status_code} {resp.text}"
-            )
-
-        # 3. Restart MinIO to apply config
-        session.post(f"{console}/api/v1/service/restart", verify=False)
-        time.sleep(15)
-
-        # 4. Re-login after restart (retry a few times while MinIO restarts)
-        session = None
-        login_err = ""
+        # 1. Login (retry while S4 is still starting)
+        token, login_err = None, ""
         for _ in range(6):
-            session, login_err = self._login(console, config.username, minio_password)
-            if session:
+            token, login_err = self._login(ui, username, password)
+            if token:
                 break
             time.sleep(5)
-        if not session:
-            return StepResult.failed(f"MinIO Console login failed after restart: {login_err}")
+        if not token:
+            return StepResult.failed(f"S4 login failed: {login_err}")
+        headers = {"Authorization": f"Bearer {token}"}
 
-        # 5. Subscribe bucket to events
-        resp = session.post(
-            f"{console}/api/v1/buckets/{self.bucket}/events",
-            json={
-                "configuration": {
-                    "arn": f"arn:minio:sqs::{self.webhook_id}:webhook",
-                    "events": self.events,
-                    "prefix": "",
-                    "suffix": "",
-                },
-                "ignoreExisting": True,
-            },
-            verify=False,
-        )
-        if resp.status_code not in (200, 201, 204):
+        # 2. Current notifications for the bucket
+        resp = req.get(f"{ui}/api/notifications/{self.bucket}", headers=headers, verify=False, timeout=30)
+        if resp.status_code != 200:
             return StepResult.failed(
-                f"Subscribe bucket events failed: {resp.status_code} {resp.text}"
+                f"Read bucket notifications failed: {resp.status_code} {resp.text}"
+            )
+        current = [n for n in resp.json().get("notifications", []) if n.get("id") != self.webhook_id]
+
+        # 3. Replace the list with ours added
+        current.append({
+            "id": self.webhook_id,
+            "endpoint": self.endpoint_url,
+            "events": self.events,
+        })
+        resp = req.put(
+            f"{ui}/api/notifications/{self.bucket}",
+            headers=headers,
+            json={"notifications": current},
+            verify=False,
+            timeout=30,
+        )
+        if resp.status_code != 200:
+            return StepResult.failed(
+                f"Set bucket notifications failed: {resp.status_code} {resp.text}"
             )
 
         return StepResult.success()
 
 
-class UploadDocumentToMinIOStep(Step):
-    """Download a PDF from the RDU website and upload it to a MinIO bucket.
+class UploadDocumentToS4Step(Step):
+    """Download a PDF from the RDU website and upload it to an S4 bucket.
 
-    Uses the MinIO S3 API directly via boto3 for reliable uploads.
+    Uses the S4 S3 API (Route s4-api) directly via boto3 for reliable uploads.
     This triggers the document ingestion pipeline if a webhook is configured
     on the bucket for PUT events.
     """
@@ -182,7 +173,7 @@ class UploadDocumentToMinIOStep(Step):
     ):
         self.bucket = bucket
         self.doc_filename = doc_filename
-        self.description = description or f"Upload {doc_filename} to MinIO '{bucket}'"
+        self.description = description or f"Upload {doc_filename} to S4 '{bucket}'"
         self.active_description = f"Uploading {doc_filename}..."
 
     def verify(self, config: Config) -> bool:
@@ -192,9 +183,9 @@ class UploadDocumentToMinIOStep(Step):
         import boto3
         from botocore.config import Config as BotoConfig
 
-        minio_password = _get_minio_password(config.toolings_namespace)
-        if not minio_password:
-            return StepResult.failed("Could not read MinIO password from minio-secret")
+        creds = _get_s4_credentials(config.toolings_namespace)
+        if not creds:
+            return StepResult.failed("Could not read S3 keys from the s4-credentials secret")
 
         # 1. Download PDF from RDU website
         rdu_url = f"https://rdu-website-ai501.{config.cluster_domain}/{self.doc_filename}"
@@ -208,14 +199,14 @@ class UploadDocumentToMinIOStep(Step):
             )
         pdf_content = dl.content
 
-        # 2. Upload to MinIO via S3 API
-        s3_url = f"https://minio-api-{config.toolings_namespace}.{config.cluster_domain}"
+        # 2. Upload to S4 via the S3 API
+        s3_url = f"https://s4-api-{config.toolings_namespace}.{config.cluster_domain}"
         try:
             s3 = boto3.client(
                 "s3",
                 endpoint_url=s3_url,
-                aws_access_key_id=config.username,
-                aws_secret_access_key=minio_password,
+                aws_access_key_id=creds["AWS_ACCESS_KEY_ID"],
+                aws_secret_access_key=creds["AWS_SECRET_ACCESS_KEY"],
                 region_name="us-east-1",
                 config=BotoConfig(signature_version="s3v4"),
                 verify=False,

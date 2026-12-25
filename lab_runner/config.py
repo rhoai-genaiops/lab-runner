@@ -79,8 +79,8 @@ class Config:
         return f"{self.username}-maas"
 
     @property
-    def minio_endpoint(self) -> str:
-        return f"http://minio.{self.namespace}.svc.cluster.local:9000"
+    def s4_endpoint(self) -> str:
+        return f"http://s4.{self.namespace}.svc.cluster.local:7480"
 
     def route_url(self, name: str, ns: str | None = None) -> str:
         ns = ns or self.namespace
