@@ -6,7 +6,7 @@ from lab_runner.modules.base import Module
 from lab_runner.steps.base import Step
 from lab_runner.steps.kube_step import ApplyManifestStep, WaitForArgoCDAppsStep, WaitForReadyStep
 from lab_runner.steps.git_step import CloneAndModifyStep
-from lab_runner.steps.webhook_step import ConfigureMinIOWebhookStep, UploadDocumentToMinIOStep
+from lab_runner.steps.webhook_step import ConfigureS4WebhookStep, UploadDocumentToS4Step
 from lab_runner.steps.verify_step import CheckPodRunningStep
 from lab_runner.steps.mlflow_step import CreateMLflowPromptStep
 from lab_runner.steps.helm_step import HelmInstallStep
@@ -100,17 +100,17 @@ class RAGModule(Module):
             description="Wait for OGX deployed in test and prod",
         ))
 
-        # 5. Add documents bucket to MinIO tooling config
+        # 5. Add documents bucket to S4 tooling config
         steps.append(CloneAndModifyStep(
             repo_url=config.gitops_repo_url,
             modifications={
-                "toolings/minio/config.yaml": defaults.minio_documents_config_yaml(),
+                "toolings/s4/config.yaml": defaults.s4_documents_config_yaml(),
             },
             commit_message="Add document bucket",
             verify_repo="genaiops-gitops",
-            verify_file="toolings/minio/config.yaml",
+            verify_file="toolings/s4/config.yaml",
             verify_content="documents",
-            description="Add documents bucket to MinIO tooling config",
+            description="Add documents bucket to S4 tooling config",
         ))
 
         # 6. Enable information-search in test and prod backend gitops config
@@ -173,24 +173,24 @@ class RAGModule(Module):
             description="Wait for doc-ingestion EventListener pod ready",
         ))
 
-        # 10. Configure MinIO webhook: documents bucket → doc ingestion Tekton pipeline
+        # 10. Configure S4 webhook: documents bucket → doc ingestion Tekton pipeline
         doc_ingestion_el_url = (
             f"http://el-canopy-doc-ingestion-event-listener"
             f".{toolings_ns}.svc.cluster.local:8080"
         )
-        steps.append(ConfigureMinIOWebhookStep(
+        steps.append(ConfigureS4WebhookStep(
             bucket="documents",
             webhook_id="doc-ingestion-webhook",
             endpoint_url=doc_ingestion_el_url,
-            events=["put"],
-            description="Configure MinIO webhook: documents → doc ingestion pipeline",
+            events=["s3:ObjectCreated:*"],
+            description="Configure S4 webhook: documents → doc ingestion pipeline",
         ))
 
-        # 11. Upload sample document to MinIO to trigger ingestion pipeline
-        steps.append(UploadDocumentToMinIOStep(
+        # 11. Upload sample document to S4 to trigger ingestion pipeline
+        steps.append(UploadDocumentToS4Step(
             bucket="documents",
             doc_filename="biotechnology-syllabus-240-ects.pdf",
-            description="Upload PDF to MinIO documents bucket",
+            description="Upload PDF to S4 documents bucket",
         ))
 
         # 12. Register information-search prompt in toolings MLflow (with prod alias)

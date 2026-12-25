@@ -102,7 +102,7 @@ class Scale101Module(Module):
             modifications={
                 "appset-toolings.yaml": defaults.appset_toolings_yaml(config.username, config.cluster_domain),
                 "toolings/bootstrap/config.yaml": defaults.bootstrap_config_yaml(config.username),
-                "toolings/minio/config.yaml": defaults.minio_toolings_config_yaml(),
+                "toolings/s4/config.yaml": defaults.s4_toolings_config_yaml(),
             },
             commit_message="Configure toolings ApplicationSet with user values",
             verify_repo="genaiops-gitops",
@@ -122,7 +122,7 @@ class Scale101Module(Module):
 
         # 13. Wait for ArgoCD tooling apps
         steps.append(WaitForArgoCDAppsStep(
-            app_names=["bootstrap", "minio"],
+            app_names=["bootstrap", "s4"],
             namespace=toolings_ns,
             timeout=300,
             description="Wait for tooling ArgoCD apps to sync",

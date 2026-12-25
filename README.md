@@ -12,8 +12,8 @@ Lab Runner automates the hands-on steps from each workshop module: Helm installs
 |----|------|-------------|-------|
 | 2 | Linguistics | — | Canopy UI + route verification |
 | 3 | Ready to Scale 101 | 2 | LlamaStack, Playground, Workbench, Backend, GitOps pipeline, ArgoCD ApplicationSets |
-| 4 | Ready to Scale 201 | 3 | Evals, MinIO, DSPA, Tekton pipeline, webhooks |
-| 5 | Grounded AI (RAG) | 4 | Milvus, RAG config, doc ingestion pipeline, MinIO webhook, PDF upload |
+| 4 | Ready to Scale 201 | 3 | Evals, S4, DSPA, Tekton pipeline, webhooks |
+| 5 | Grounded AI (RAG) | 4 | Milvus, RAG config, doc ingestion pipeline, S4 webhook, PDF upload |
 | 6 | Observability | 3 | Grafana dashboard via ArgoCD |
 | 7 | Guardrails | 3 | Guardrails Orchestrator, safety shields |
 | 8 | Agents | 5, 7 | MCP Calendar, student-assistant agent, evals |
@@ -110,7 +110,7 @@ lab_runner/
 │   ├── helm_step.py    # HelmInstallStep, HelmUpgradeStep
 │   ├── kube_step.py    # ApplyManifest, WaitForReady, WaitForArgoCD, CreateNotebook
 │   ├── git_step.py     # CloneAndModify, CloneInsideWorkbench
-│   ├── webhook_step.py # Gitea webhooks, MinIO webhook
+│   ├── webhook_step.py # Gitea webhooks, S4 webhook
 │   └── verify_step.py  # Route, pod, helm release, resource checks
 └── clients/            # Low-level API wrappers
     ├── openshift.py    # oc CLI wrapper

@@ -8,7 +8,7 @@ CHART_CANOPY_UI = "frontend/chart"
 CHART_LLAMA_STACK = "charts/llama-stack-operator-instance"
 CHART_LLAMA_STACK_PLAYGROUND = "charts/llama-stack-playground"
 CHART_CANOPY_BACKEND = "backend/chart"
-CHART_MINIO = "charts/minio"
+CHART_S4 = "charts/s4"
 CHART_DSPA = "charts/dspa"
 CHART_GRAFANA = "charts/grafana"
 CHART_GUARDRAILS = "charts/guardrails-orchestrator"
@@ -68,7 +68,7 @@ CANOPY_UI_UPGRADE_VALUES_M03 = {
     "image": {"name": "canopy-ui", "tag": "0.12"},
 }
 
-MINIO_VALUES = {
+S4_VALUES = {
     "buckets": [
         {"name": "pipeline"},
         {"name": "models"},
@@ -258,9 +258,9 @@ namespaces:
 """
 
 
-def minio_toolings_config_yaml() -> str:
+def s4_toolings_config_yaml() -> str:
     return """---
-chart_path: charts/minio
+chart_path: charts/s4
 buckets:
   - name: pipeline
   - name: test-results
@@ -478,9 +478,9 @@ rag:
 """
 
 
-def minio_documents_config_yaml() -> str:
+def s4_documents_config_yaml() -> str:
     return """---
-chart_path: charts/minio
+chart_path: charts/s4
 buckets:
   - name: pipeline
   - name: test-results
