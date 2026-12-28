@@ -864,41 +864,52 @@ type: Opaque
 apiVersion: serving.kserve.io/v1alpha1
 kind: ServingRuntime
 metadata:
+  # Same as the product template "vLLM CPU (x86) ServingRuntime for KServe" (vllm-cpu-x86-runtime-template, RHOAI 3.6)
   annotations:
-    opendatahub.io/accelerator-name: ''
     opendatahub.io/apiProtocol: REST
-    opendatahub.io/recommended-accelerators: ''
+    opendatahub.io/runtime-version: 0.31.0+rhaiv.8.cpu
     opendatahub.io/serving-runtime-scope: global
-    opendatahub.io/template-display-name: CUSTOM - vLLM Serving Runtime for CPU
-    opendatahub.io/template-name: vllm-cpu-template
-    openshift.io/display-name: CUSTOM - vLLM Serving Runtime for CPU
+    opendatahub.io/template-display-name: vLLM CPU (x86) ServingRuntime for KServe
+    opendatahub.io/template-name: vllm-cpu-x86-runtime-template
+    openshift.io/display-name: vLLM CPU (x86) ServingRuntime for KServe
   name: tinyllama
   namespace: {namespace}
   labels:
     opendatahub.io/dashboard: 'true'
 spec:
-  builtInAdapter:
-    modelLoadingTimeoutMillis: 90000
+  annotations:
+    opendatahub.io/kserve-runtime: vllm
+    prometheus.io/path: /metrics
+    prometheus.io/port: '8080'
   containers:
     - args:
-        - '--model'
-        - /mnt/models
-        - '--port'
-        - '8080'
-        - '--max-model-len'
-        - '2048'
-        - '--served-model-name'
-        - tinyllama
-      image: 'quay.io/rh-aiservices-bu/vllm-cpu-openai-ubi9:0.3'
+        - '--port=8080'
+        - '--model=/mnt/models'
+        - '--served-model-name=tinyllama'
+      command:
+        - python
+        - -m
+        - vllm.entrypoints.openai.api_server
+      env:
+        - name: HF_HOME
+          value: /tmp/hf_home
+      image: 'registry.redhat.io/rhaii/vllm-cpu-rhel9@sha256:599229f81c2b56aa23c6cff4f5e1e0fbf865f5343fa608ab6ba4ea672041e979'
       name: kserve-container
       ports:
         - containerPort: 8080
-          name: http1
           protocol: TCP
+      volumeMounts:
+        - mountPath: /dev/shm
+          name: shm
   multiModel: false
   supportedModelFormats:
     - autoSelect: true
       name: vLLM
+  volumes:
+    - emptyDir:
+        medium: Memory
+        sizeLimit: 2Gi
+      name: shm
 ---
 apiVersion: serving.kserve.io/v1beta1
 kind: InferenceService
@@ -936,6 +947,10 @@ spec:
           memory: 6Gi
       runtime: tinyllama
       storageUri: 'oci://quay.io/rh-aiservices-bu/tinyllama:1.0'
+      # As in the lab instructions: on CPU --gpu-memory-utilization is the share of the pod's memory vLLM reserves
+      args:
+        - '--max-model-len=2048'
+        - '--gpu-memory-utilization=0.5'
 """
 
 def llama_stack_onprem_values(namespace: str) -> dict:
