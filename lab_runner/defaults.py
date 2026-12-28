@@ -765,7 +765,7 @@ student-assistant:
   model: vllm-llama32/llama32
   temperature: 0.1
   vector_db_id: latest
-  mcp_calendar_url: "http://canopy-mcp-calendar-mcp-server:8080/sse"
+  mcp_calendar_url: "http://canopy-calendar-mcp-server:8080/sse"
   mlflow_prompt: student-assistant
   mlflow_prompt_version: latest
 """
@@ -1015,7 +1015,7 @@ student-assistant:
   model: vllm-llama32-fp8/llama32-fp8
   temperature: 0.1
   vector_db_id: latest
-  mcp_calendar_url: "http://canopy-mcp-calendar-mcp-server:8080/sse"
+  mcp_calendar_url: "http://canopy-calendar-mcp-server:8080/sse"
   mlflow_prompt: student-assistant
   mlflow_prompt_version: latest
 """
