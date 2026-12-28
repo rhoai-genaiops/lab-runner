@@ -691,7 +691,8 @@ When scheduling with create_event:
 MCP_CALENDAR_VALUES = {
     "calendarApi": {"enabled": True},
     "calendarFrontend": {"enabled": True},
-    "calendarMcpServer": {"enabled": True},
+    # Students deploy the MCP server from the OpenShift AI MCP catalog; the runner uses the chart (same MCPServer).
+    "calendarMcpServer": {"enabled": True, "name": "canopy-calendar-mcp-server"},
 }
 
 LLAMA_STACK_MCP_VALUES = {
@@ -732,6 +733,9 @@ def calendar_mcp_config_yaml() -> str:
 repo_url: https://github.com/rhoai-genaiops/mcp.git
 chart_path: mcp-calendar-app/helm
 fullnameOverride: canopy-mcp-calendar
+calendarMcpServer:
+  enabled: true
+  name: canopy-calendar-mcp-server
 """
 
 
