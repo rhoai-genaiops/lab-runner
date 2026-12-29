@@ -39,7 +39,7 @@ class Scale201Module(Module):
             release_name="s4",
             chart=defaults.CHART_S4,
             namespace=ns,
-            values=defaults.S4_VALUES,
+            values={},  # chart defaults, as in the instructions
             description="Install S4",
         ))
 
@@ -55,7 +55,7 @@ class Scale201Module(Module):
             release_name="dspa",
             chart=defaults.CHART_DSPA,
             namespace=ns,
-            values=defaults.DSPA_VALUES,
+            values={},
             description="Install DSPA",
         ))
 
@@ -128,7 +128,7 @@ class Scale201Module(Module):
         steps.append(CreateMLflowWebhookStep(
             webhook_name=f"{config.username}-canopy-evals",
             url=evals_el_route,
-            events=["prompt.created", "prompt_version.created"],
+            events=["prompt_version.created"],
             namespace=toolings_ns,
             webhook_description="Triggers evaluation pipeline when new prompt versions are created",
             description="Create MLflow webhook: prompt version → evals pipeline",

@@ -1,22 +1,38 @@
-"""Default values, prompts, and file templates for lab modules."""
+"""Default values, prompts, and file templates for lab modules.
 
-# ── Helm chart repo paths ──────────────────────────────────────────────
+Everything here mirrors the lab instructions (lab-instructions, OpenShift 5 / OpenShift AI 3.6).
+When a snippet changes in the instructions, change it here too.
+"""
+
+import os
+
+# ── Chart sources ──────────────────────────────────────────────────────
 
 HELMCHARTS_REPO = "https://github.com/rhoai-genaiops/genaiops-helmcharts.git"
 
+# Branch of the rhoai-genaiops chart repos (genaiops-helmcharts, frontend, backend, mcp).
+# Used for the Helm installs in canopy AND as the ApplicationSets' default targetRevision,
+# so canopy, test and prod run the same charts. Override for testing a branch, e.g.
+# LAB_RUNNER_CHARTS_REF=ocp5-rhoai36.
+CHARTS_REF = os.environ.get("LAB_RUNNER_CHARTS_REF", "main")
+
 CHART_CANOPY_UI = "frontend/chart"
-CHART_LLAMA_STACK = "charts/llama-stack-operator-instance"
-CHART_LLAMA_STACK_PLAYGROUND = "charts/llama-stack-playground"
 CHART_CANOPY_BACKEND = "backend/chart"
 CHART_S4 = "charts/s4"
 CHART_DSPA = "charts/dspa"
-CHART_GRAFANA = "charts/grafana"
-CHART_GUARDRAILS = "charts/guardrails-orchestrator"
-CHART_MCP_CALENDAR = "mcp/mcp-calendar-app/helm"
 CHART_MILVUS = "charts/milvus"
-CHART_BOOTSTRAP = "charts/bootstrap"
-CHART_EVALS_PIPELINE = "charts/canopy-evals-pipeline"
-CHART_DOC_INGESTION = "charts/canopy-doc-ingestion-pipeline"
+CHART_NEMO_GUARDRAILS = "charts/nemo-guardrails-orchestrator"
+CHART_MCP_GATEWAY = "charts/mcp-gateway"
+CHART_MCP_CALENDAR = "mcp/mcp-calendar-app/helm"
+
+# ── Models (OpenShift AI LLMInferenceServices in ai501, HTTPS with service CA) ──
+
+LLAMA32_URL = "https://llama-32-kserve-workload-svc.ai501.svc.cluster.local:8000/v1"
+LLAMA32_FP8_URL = "https://llama-32-fp8-kserve-workload-svc.ai501.svc.cluster.local:8000/v1"
+LLAMA32_BASE = "https://llama-32-kserve-workload-svc.ai501.svc.cluster.local:8000"
+TINYLLAMA_URL = "http://tinyllama-predictor:8080/v1"
+MAAS_FP8_MODEL = "publishers/ai501/models/llama32-fp8"
+MCP_GATEWAY_URL = "http://mcp-gateway-data-science-gateway-class:8080/mcp"
 
 # ── Module 2: Linguistics ──────────────────────────────────────────────
 
@@ -29,34 +45,21 @@ MODEL_NAME = "llama32"
 CANOPY_UI_VALUES = {
     "MLFLOW_PROMPT_NAME": MLFLOW_PROMPT_NAME,
     "MODEL_NAME": MODEL_NAME,
-    "LLM_ENDPOINT": "",  # set dynamically
+    "LLM_ENDPOINT": "",  # set dynamically: https://llama32-ai501.<CLUSTER_DOMAIN>
     "image": {"name": "canopy-ui", "tag": "simple-0.5"},
 }
 
 # ── Module 3: Scale 101 ───────────────────────────────────────────────
 
-LLAMA_STACK_VALUES: dict = {}  # chart defaults are correct
-
-LLAMA_STACK_PLAYGROUND_VALUES = {
-    "replicaCount": 1,
-    "image": {
-        "repository": "quay.io/rhoai-genaiops/llama-stack-playground",
-        "tag": "0.3.0-fix",
-    },
-    "route": {"enabled": True},
-    "playground": {
-        "llamaStackUrl": "http://llama-stack-service:8321",
-        "defaultModel": "meta-llama/Llama-3.2-3B-Instruct",
-    },
-}
+CANOPY_UI_TAG = "0.13"
 
 CANOPY_BACKEND_VALUES = {
     "summarization": {
         "enabled": True,
         "model": "llama32",
-        "endpoint": "http://llama-32-predictor.ai501.svc.cluster.local:8080/v1",
-        "mlflow_prompt": MLFLOW_PROMPT_NAME,
+        "endpoint": LLAMA32_URL,
         "mlflow_prompt_version": "latest",
+        "mlflow_prompt": MLFLOW_PROMPT_NAME,
     },
 }
 
@@ -65,26 +68,31 @@ CANOPY_UI_UPGRADE_VALUES_M03 = {
     "MODEL_NAME": MODEL_NAME,
     "LLM_ENDPOINT": "",  # set dynamically
     "BACKEND_ENDPOINT": "http://canopy-backend:8000",
-    "image": {"name": "canopy-ui", "tag": "0.12"},
-}
-
-S4_VALUES = {
-    "buckets": [
-        {"name": "pipeline"},
-        {"name": "models"},
-        {"name": "test-results"},
-    ],
+    "image": {"name": "canopy-ui", "tag": CANOPY_UI_TAG},
 }
 
 
-# ── Git file templates ─────────────────────────────────────────────────
+# ── ApplicationSets (same as genaiops-gitops, with the placeholders filled in) ──
 
-def appset_toolings_yaml(username: str, cluster_domain: str) -> str:
+def _appset(kind: str, username: str, cluster_domain: str) -> str:
+    """kind: toolings | test | prod"""
+    gitops = f"https://gitea-gitea.{cluster_domain}/{username}/genaiops-gitops.git"
+    if kind == "toolings":
+        project, appset, files, name, namespace, prune = (
+            "genaiops-toolings-project", "genaiops-toolings-appset", "toolings/**/config.yaml",
+            "{{ .path.basename }}", f"{username}-toolings", "true")
+        values = "              - $app-values/toolings/{{ .path.basename }}/config.yaml"
+    else:
+        project, appset, files, name, namespace, prune = (
+            f"canopy-{kind}-project", f"canopy-{kind}-appset", f"canopy/{kind}/**/config.yaml",
+            f"{{{{ .path.basename }}}}-{kind}", f"{username}-{kind}", "false")
+        values = (f"              - '{{{{ .values_file | default (printf \"$app-values/canopy/{kind}/%s/config.yaml\" "
+                  f".path.basename) }}}}'")
     return f"""---
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:
-  name: genaiops-toolings-project
+  name: {project}
 spec:
   clusterResourceWhitelist:
   - group: '*'
@@ -98,150 +106,52 @@ spec:
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
 metadata:
-  name: genaiops-toolings-appset
+  name: {appset}
 spec:
   goTemplate: true
   generators:
   - git:
-      repoURL: "https://gitea-gitea.{cluster_domain}/{username}/genaiops-gitops.git"
+      repoURL: "{gitops}"
       revision: main
       files:
-      - path: toolings/**/config.yaml
+      - path: {files}
   template:
     metadata:
-      name: "{{{{ .path.basename }}}}"
+      name: "{name}"
     spec:
       destination:
         server: https://kubernetes.default.svc
-        namespace: {username}-toolings
-      project: genaiops-toolings-project
+        namespace: {namespace}
+      project: {project}
       sources:
         - ref: app-values
-          repoURL: "https://gitea-gitea.{cluster_domain}/{username}/genaiops-gitops.git"
+          repoURL: "{gitops}"
           targetRevision: main
         - helm:
             valueFiles:
-              - $app-values/toolings/{{{{ .path.basename }}}}/config.yaml
+{values}
           path: '{{{{ .chart_path }}}}'
-          repoURL: '{{{{ .repo_url | default "https://github.com/rhoai-genaiops/genaiops-helmcharts.git" }}}}'
-          targetRevision: '{{{{ .target_revision | default "main" }}}}'
+          repoURL: '{{{{ .repo_url | default "{HELMCHARTS_REPO}" }}}}'
+          targetRevision: '{{{{ .target_revision | default "{CHARTS_REF}" }}}}'
       syncPolicy:
         automated:
-          prune: true
+          prune: {prune}
           selfHeal: true
         syncOptions:
           - Validate=true
 """
+
+
+def appset_toolings_yaml(username: str, cluster_domain: str) -> str:
+    return _appset("toolings", username, cluster_domain)
 
 
 def appset_test_yaml(username: str, cluster_domain: str) -> str:
-    return f"""---
-apiVersion: argoproj.io/v1alpha1
-kind: AppProject
-metadata:
-  name: canopy-test-project
-spec:
-  clusterResourceWhitelist:
-  - group: '*'
-    kind: '*'
-  destinations:
-  - namespace: '*'
-    server: '*'
-  sourceRepos:
-  - '*'
----
-apiVersion: argoproj.io/v1alpha1
-kind: ApplicationSet
-metadata:
-  name: canopy-test-appset
-spec:
-  goTemplate: true
-  generators:
-  - git:
-      repoURL: "https://gitea-gitea.{cluster_domain}/{username}/genaiops-gitops.git"
-      revision: main
-      files:
-      - path: canopy/test/**/config.yaml
-  template:
-    metadata:
-      name: "{{{{ .path.basename }}}}-test"
-    spec:
-      destination:
-        server: https://kubernetes.default.svc
-        namespace: {username}-test
-      project: canopy-test-project
-      sources:
-        - ref: app-values
-          repoURL: "https://gitea-gitea.{cluster_domain}/{username}/genaiops-gitops.git"
-          targetRevision: main
-        - helm:
-            valueFiles:
-              - '{{{{ .values_file | default (printf "$app-values/canopy/test/%s/config.yaml" .path.basename) }}}}'
-          path: '{{{{ .chart_path }}}}'
-          repoURL: '{{{{ .repo_url | default "https://github.com/rhoai-genaiops/genaiops-helmcharts.git" }}}}'
-          targetRevision: '{{{{ .target_revision | default "main" }}}}'
-      syncPolicy:
-        automated:
-          prune: false
-          selfHeal: true
-        syncOptions:
-          - Validate=true
-"""
+    return _appset("test", username, cluster_domain)
 
 
 def appset_prod_yaml(username: str, cluster_domain: str) -> str:
-    return f"""---
-apiVersion: argoproj.io/v1alpha1
-kind: AppProject
-metadata:
-  name: canopy-prod-project
-spec:
-  clusterResourceWhitelist:
-  - group: '*'
-    kind: '*'
-  destinations:
-  - namespace: '*'
-    server: '*'
-  sourceRepos:
-  - '*'
----
-apiVersion: argoproj.io/v1alpha1
-kind: ApplicationSet
-metadata:
-  name: canopy-prod-appset
-spec:
-  goTemplate: true
-  generators:
-  - git:
-      repoURL: "https://gitea-gitea.{cluster_domain}/{username}/genaiops-gitops.git"
-      revision: main
-      files:
-      - path: canopy/prod/**/config.yaml
-  template:
-    metadata:
-      name: "{{{{ .path.basename }}}}-prod"
-    spec:
-      destination:
-        server: https://kubernetes.default.svc
-        namespace: {username}-prod
-      project: canopy-prod-project
-      sources:
-        - ref: app-values
-          repoURL: "https://gitea-gitea.{cluster_domain}/{username}/genaiops-gitops.git"
-          targetRevision: main
-        - helm:
-            valueFiles:
-              - '{{{{ .values_file | default (printf "$app-values/canopy/prod/%s/config.yaml" .path.basename) }}}}'
-          path: '{{{{ .chart_path }}}}'
-          repoURL: '{{{{ .repo_url | default "https://github.com/rhoai-genaiops/genaiops-helmcharts.git" }}}}'
-          targetRevision: '{{{{ .target_revision | default "main" }}}}'
-      syncPolicy:
-        automated:
-          prune: false
-          selfHeal: true
-        syncOptions:
-          - Validate=true
-"""
+    return _appset("prod", username, cluster_domain)
 
 
 def bootstrap_config_yaml(username: str) -> str:
@@ -272,144 +182,194 @@ def backend_values_test_yaml() -> str:
 summarization:
   enabled: true
   model: llama32
-  endpoint: "http://llama-32-predictor.ai501.svc.cluster.local:8080/v1"
+  endpoint: "{LLAMA32_URL}"
   mlflow_prompt: {MLFLOW_PROMPT_NAME}
   mlflow_prompt_version: latest
 """
 
 
 def backend_values_prod_yaml() -> str:
+    return backend_values_test_yaml().replace("mlflow_prompt_version: latest", "mlflow_prompt_version: prod")
+
+
+def _frontend_config_yaml() -> str:
     return f"""\
-summarization:
-  enabled: true
-  model: llama32
-  endpoint: "http://llama-32-predictor.ai501.svc.cluster.local:8080/v1"
-  mlflow_prompt: {MLFLOW_PROMPT_NAME}
-  mlflow_prompt_version: prod
+repo_url: https://github.com/rhoai-genaiops/frontend.git
+chart_path: chart
+BACKEND_ENDPOINT: "http://canopy-backend:8000"
+image:
+  name: "canopy-ui"
+  tag: "{CANOPY_UI_TAG}"
 """
 
 
 def gitops_test_frontend_config_yaml() -> str:
-    return """\
-repo_url: https://github.com/rhoai-genaiops/frontend.git
-chart_path: chart
-BACKEND_ENDPOINT: "http://canopy-backend:8000"
-image:
-  name: "canopy-ui"
-  tag: "0.10"
-"""
+    return _frontend_config_yaml()
 
 
 def gitops_prod_frontend_config_yaml() -> str:
-    return """\
-repo_url: https://github.com/rhoai-genaiops/frontend.git
-chart_path: chart
-BACKEND_ENDPOINT: "http://canopy-backend:8000"
-image:
-  name: "canopy-ui"
-  tag: "0.10"
+    return _frontend_config_yaml()
+
+
+# ── Backend configs in genaiops-gitops (canopy/<env>/backend/config.yaml) ──
+# Built from the same blocks the chapters add one by one.
+
+def _summarization(version: str, endpoint: str = LLAMA32_URL, model: str = "llama32") -> str:
+    return f"""\
+summarization:
+  enabled: true
+  endpoint: "{endpoint}"
+  model: {model}
+  mlflow_prompt: {MLFLOW_PROMPT_NAME}
+  mlflow_prompt_version: {version}
 """
+
+
+def _information_search(env: str, version: str, vector_db_id: str,
+                        endpoint: str = LLAMA32_URL, model: str = "llama32") -> str:
+    return f"""\
+information-search:
+  enabled: true
+  endpoint: "{endpoint}"
+  model: {model}
+  milvus_uri: "http://milvus-{env}:19530"
+  vector_db_id: {vector_db_id}
+  mlflow_prompt: information-search
+  mlflow_prompt_version: {version}
+"""
+
+
+# Test follows the `latest` alias of the doc-ingestion pipeline; prod is pinned to a collection.
+# Until the pipeline has run, prod points at the collection of the chapter's manual KFP run;
+# module 5 then pins it to the pipeline's genaiops_<timestamp> collection.
+TEST_VECTOR_DB = "latest"
+PROD_VECTOR_DB = "docling_vector_db_genaiops"
+
+FEEDBACK_AB_OFF = """\
+feedback:
+  enabled: false
+ab_testing:
+  enabled: false
+  mlflow_prompt_b_version: latest
+"""
+
+
+def _guardrails(model: str = "llama32") -> str:
+    return f"""\
+guardrails:
+  enabled: true
+  endpoint: http://canopy-guardrails/v1
+  model: {model}
+  config: canopy-guardrails
+"""
+
+
+def _student_assistant(endpoint: str = LLAMA32_URL, model: str = "llama32") -> str:
+    return f"""\
+student-assistant:
+  enabled: true
+  endpoint: "{endpoint}"
+  model: {model}
+  temperature: 0.1
+  vector_db_id: latest
+  mcp_url: "{MCP_GATEWAY_URL}"
+  mlflow_prompt: student-assistant
+  mlflow_prompt_version: latest
+"""
+
+
+MODEL_API_KEY = """\
+modelApiKey:
+  secretName: canopy-maas-key
+  key: api_key
+"""
+
+
+def _socratic_tutor(username: str, cluster_domain: str) -> str:
+    return f"""\
+socratic-tutor:
+  enabled: true
+  endpoint: "https://maas.{cluster_domain}/v1"
+  model: publishers/{username}-toolings/models/socratic-model
+  mlflow_prompt: socratic-tutor
+  mlflow_prompt_version: latest
+  temperature: 0.9
+  max_tokens: 1500
+"""
+
+
+def _backend(username: str, cluster_domain: str, *blocks: str) -> str:
+    return f"""---
+repo_url: https://gitea-gitea.{cluster_domain}/{username}/backend
+chart_path: chart
+""" + "".join(blocks)
 
 
 def gitops_test_backend_config_yaml(username: str, cluster_domain: str) -> str:
-    return f"""\
-repo_url: https://gitea-gitea.{cluster_domain}/{username}/backend
-chart_path: chart
-summarization:
-  enabled: true
-  model: llama32
-  endpoint: "http://llama-32-predictor.ai501.svc.cluster.local:8080/v1"
-  mlflow_prompt: {MLFLOW_PROMPT_NAME}
-  mlflow_prompt_version: latest
-"""
+    """Chapter 3."""
+    return _backend(username, cluster_domain, _summarization("latest"))
 
 
 def gitops_prod_backend_config_yaml(username: str, cluster_domain: str) -> str:
-    return f"""\
-repo_url: https://gitea-gitea.{cluster_domain}/{username}/backend
-chart_path: chart
-summarization:
-  enabled: true
-  model: llama32
-  endpoint: "http://llama-32-predictor.ai501.svc.cluster.local:8080/v1"
-  mlflow_prompt: {MLFLOW_PROMPT_NAME}
-  mlflow_prompt_version: prod
-"""
-
-
-def gitops_prod_backend_rag_config_yaml(username: str, cluster_domain: str) -> str:
-    """Backend config for prod env with RAG (information-search) enabled."""
-    return f"""\
-repo_url: https://gitea-gitea.{cluster_domain}/{username}/backend
-chart_path: chart
-summarization:
-  enabled: true
-  model: llama32
-  endpoint: "http://llama-32-predictor.ai501.svc.cluster.local:8080/v1"
-  mlflow_prompt: {MLFLOW_PROMPT_NAME}
-  mlflow_prompt_version: prod
-information-search:
-  enabled: true
-  endpoint: "http://llama-stack-service:8321/v1"
-  model: vllm-llama32/llama32
-  vector_db_id: latest
-  mlflow_prompt: information-search
-  mlflow_prompt_version: prod
-"""
+    """Chapter 3."""
+    return _backend(username, cluster_domain, _summarization("prod"))
 
 
 def gitops_test_backend_rag_config_yaml(username: str, cluster_domain: str) -> str:
-    """Backend config for test env with RAG (information-search) enabled."""
-    return f"""\
-repo_url: https://gitea-gitea.{cluster_domain}/{username}/backend
-chart_path: chart
-summarization:
-  enabled: true
-  model: llama32
-  endpoint: "http://llama-32-predictor.ai501.svc.cluster.local:8080/v1"
-  mlflow_prompt: {MLFLOW_PROMPT_NAME}
-  mlflow_prompt_version: latest
-information-search:
-  enabled: true
-  endpoint: "http://llama-stack-service:8321/v1"
-  model: vllm-llama32/llama32
-  vector_db_id: latest
-  mlflow_prompt: information-search
-  mlflow_prompt_version: latest
-"""
+    """Chapter 5: information-search in test."""
+    return _backend(username, cluster_domain, _summarization("latest"),
+                    _information_search("test", "latest", TEST_VECTOR_DB))
 
 
-def gitops_test_backend_feedback_config_yaml(username: str, cluster_domain: str) -> str:
-    """Backend config for test env with feedback collection enabled."""
-    return f"""\
-repo_url: https://gitea-gitea.{cluster_domain}/{username}/backend
-chart_path: chart
-summarization:
-  enabled: true
-  model: llama32
-  endpoint: "http://llama-32-predictor.ai501.svc.cluster.local:8080/v1"
-  mlflow_prompt: {MLFLOW_PROMPT_NAME}
-  mlflow_prompt_version: latest
-information-search:
-  enabled: true
-  endpoint: "http://llama-stack-service:8321/v1"
-  model: vllm-llama32/llama32
-  vector_db_id: latest
-  mlflow_prompt: information-search
-  mlflow_prompt_version: latest
-feedback:
-  enabled: true
-"""
+def gitops_prod_backend_rag_config_yaml(username: str, cluster_domain: str,
+                                        vector_db_id: str = PROD_VECTOR_DB) -> str:
+    """Chapter 5: information-search in prod."""
+    return _backend(username, cluster_domain, _summarization("prod"),
+                    _information_search("prod", "prod", vector_db_id))
+
+
+def gitops_test_backend_observability_config_yaml(username: str, cluster_domain: str) -> str:
+    """Chapter 6 end state: feedback and A/B testing tried out, then switched off again."""
+    return _backend(username, cluster_domain, _summarization("latest"),
+                    _information_search("test", "latest", TEST_VECTOR_DB), FEEDBACK_AB_OFF)
+
+
+def gitops_test_backend_guardrails_config_yaml(username: str, cluster_domain: str) -> str:
+    """Chapter 7: the chat goes through NeMo Guardrails."""
+    return _backend(username, cluster_domain, _summarization("latest"),
+                    _information_search("test", "latest", TEST_VECTOR_DB), FEEDBACK_AB_OFF,
+                    _guardrails())
+
+
+def gitops_test_backend_agents_config_yaml(username: str, cluster_domain: str) -> str:
+    """Chapter 8: student assistant through the MCP Gateway."""
+    return _backend(username, cluster_domain, _summarization("latest"),
+                    _information_search("test", "latest", TEST_VECTOR_DB), FEEDBACK_AB_OFF,
+                    _guardrails(), _student_assistant())
+
+
+def gitops_test_backend_fp8_config_yaml(username: str, cluster_domain: str) -> str:
+    """Chapter 10: every feature on the FP8 model."""
+    fp8 = {"endpoint": LLAMA32_FP8_URL, "model": "llama32-fp8"}
+    return _backend(username, cluster_domain, _summarization("latest", **fp8),
+                    _information_search("test", "latest", TEST_VECTOR_DB, **fp8), FEEDBACK_AB_OFF,
+                    _guardrails("llama32-fp8"), _student_assistant(**fp8))
+
+
+def gitops_test_backend_maas_config_yaml(username: str, cluster_domain: str) -> str:
+    """Chapter 11: Canopy test goes through MaaS with its own key."""
+    maas = {"endpoint": f"https://maas.{cluster_domain}/v1", "model": MAAS_FP8_MODEL}
+    return _backend(username, cluster_domain, MODEL_API_KEY, _summarization("latest", **maas),
+                    _information_search("test", "latest", TEST_VECTOR_DB, **maas), FEEDBACK_AB_OFF,
+                    _guardrails(MAAS_FP8_MODEL), _student_assistant(**maas))
+
+
+def gitops_test_backend_socratic_config_yaml(username: str, cluster_domain: str) -> str:
+    """Chapter 12: plus the Socratic tutor, served through MaaS."""
+    return gitops_test_backend_maas_config_yaml(username, cluster_domain) + _socratic_tutor(username, cluster_domain)
 
 
 # ── Module 4: Scale 201 ───────────────────────────────────────────────
-
-LLAMA_STACK_EVAL_VALUES = {
-    **LLAMA_STACK_VALUES,
-    "eval": {"enabled": True},
-}
-
-DSPA_VALUES: dict = {}
 
 def dspa_toolings_config_yaml() -> str:
     return """---
@@ -417,15 +377,16 @@ chart_path: charts/dspa
 """
 
 
-def evals_pipeline_config_yaml(username: str, cluster_domain: str) -> str:
+def evals_pipeline_config_yaml(username: str, cluster_domain: str, unit_tests: bool = False) -> str:
+    testing = "testing:\n  enableUnitTests: true\n" if unit_tests else ""
     return f"""---
 chart_path: charts/canopy-evals-pipeline
 USER_NAME: {username}
 CLUSTER_DOMAIN: {cluster_domain}
 kfp:
-  backendUrl: "http://canopy-backend.{username}-test.svc.cluster.local:8000"
-  llmEndpoint: "http://llama-32-predictor.ai501.svc.cluster.local:8080"
-"""
+  backendUrl: http://canopy-backend.{username}-test.svc.cluster.local:8000
+  llmEndpoint: "{LLAMA32_BASE}"
+""" + testing
 
 
 def prompt_promotion_pipeline_config_yaml(username: str, cluster_domain: str) -> str:
@@ -438,43 +399,8 @@ CLUSTER_DOMAIN: {cluster_domain}
 
 # ── Module 5: RAG ─────────────────────────────────────────────────────
 
-LLAMA_STACK_RAG_VALUES = {
-    **LLAMA_STACK_VALUES,
-    "rag": {"enabled": True, "milvus": {"service": "milvus-test"}},
-    "models": [
-        {"name": "llama32", "url": "http://llama-32-predictor.ai501.svc.cluster.local:8080/v1"},
-    ],
-}
-
-def milvus_externalname_manifest(service_name: str, target_namespace: str) -> str:
-    return f"""\
-apiVersion: v1
-kind: Service
-metadata:
-  name: {service_name}
-spec:
-  type: ExternalName
-  externalName: {service_name}.{target_namespace}.svc.cluster.local
-"""
-
-
-def milvus_config_yaml(env: str) -> str:
-    return f"""---
-chart_path: charts/milvus
-"""
-
-
-def gitops_ogx_config_yaml(env: str, username: str) -> str:
-    service = f"milvus-{env}"
-    return f"""---
-chart_path: charts/llama-stack-operator-instance
-models:
-  - name: "llama32"
-    url: "http://llama-32-predictor.ai501.svc.cluster.local:8080/v1"
-rag:
-  enabled: true
-  milvus:
-    service: "{service}"
+def milvus_config_yaml() -> str:
+    return """chart_path: charts/milvus
 """
 
 
@@ -488,25 +414,6 @@ buckets:
 """
 
 
-def backend_values_test_rag_yaml() -> str:
-    return f"""\
-LLAMA_STACK_URL: "http://llama-stack-service:8321"
-summarize:
-  enabled: true
-  model: vllm-llama32/llama32
-  temperature: 0.9
-  max_tokens: 4096
-  prompt: |
-    {SYSTEM_PROMPT}
-information-search:
-  enabled: true
-  vector_db_id: latest
-  model: vllm-llama32/llama32
-  prompt: |
-    You are a helpful assistant specializing in document intelligence and academic content analysis.
-"""
-
-
 def doc_ingestion_pipeline_config_yaml(username: str, cluster_domain: str) -> str:
     return f"""---
 chart_path: charts/canopy-doc-ingestion-pipeline
@@ -515,7 +422,36 @@ cluster_domain: {cluster_domain}
 """
 
 
-# Eval test files for information-search
+JUDGE_PROMPT = """\
+You are an expert evaluator judging the quality of a generated answer to a question.
+
+Your task is to decide whether the GENERATED_ANSWER correctly and faithfully answers the QUESTION, compared against the EXPECTED_ANSWER.
+
+A high-quality answer must satisfy ALL of the following criteria:
+- It correctly addresses the QUESTION
+- Its key facts and claims are consistent with the EXPECTED_ANSWER
+- It does not contradict or misrepresent information present in the EXPECTED_ANSWER
+- It is coherent and directly useful as a standalone answer
+
+INPUT:
+{{ inputs }}
+
+GENERATED_ANSWER:
+{{ outputs }}
+
+EXPECTED_ANSWER:
+{{ expectations }}
+
+Answer "yes" if the GENERATED_ANSWER meets all of the criteria above.
+Answer "no" if it gives incorrect information, contradicts the expected answer, or fails to address the question.
+
+Respond with only "yes" or "no"."""
+
+
+def evals_information_search_judge_prompt() -> str:
+    return JUDGE_PROMPT
+
+
 def evals_information_search_test_yaml() -> str:
     return """\
 name: information_search_tests
@@ -555,121 +491,46 @@ tests:
 """
 
 
-def evals_information_search_judge_prompt() -> str:
-    return """\
-You are an expert evaluator judging the quality of a generated answer to a question.
-
-Your task is to decide whether the GENERATED_ANSWER correctly and faithfully answers the QUESTION, compared against the EXPECTED_ANSWER.
-
-A high-quality answer must satisfy ALL of the following criteria:
-- It correctly addresses the QUESTION
-- Its key facts and claims are consistent with the EXPECTED_ANSWER
-- It does not contradict or misrepresent information present in the EXPECTED_ANSWER
-- It is coherent and directly useful as a standalone answer
-
-INPUT:
-{{ inputs }}
-
-GENERATED_ANSWER:
-{{ outputs }}
-
-EXPECTED_ANSWER:
-{{ expectations }}
-
-Answer "yes" if the GENERATED_ANSWER meets all of the criteria above.
-Answer "no" if it gives incorrect information, contradicts the expected answer, or fails to address the question.
-
-Respond with only "yes" or "no"."""
-
-
 # ── Module 6: Observability ───────────────────────────────────────────
 
 def grafana_config_yaml() -> str:
     return """---
 chart_path: charts/grafana
-operator: false
-ignoreHelmHooks: true
 """
 
 
 # ── Module 7: Guardrails ──────────────────────────────────────────────
 
-GUARDRAILS_VALUES = {
-    "orchestrator_gateway": {"enabled": True},
-}
+def nemo_guardrails_config_yaml(llm_model: str | None = None, llm_base_url: str | None = None,
+                                api_key_secret: bool = False) -> str:
+    s = "---\nchart_path: charts/nemo-guardrails-orchestrator\n"
+    if api_key_secret:
+        s += "apiKeySecret:\n  name: canopy-maas-key\n  key: api_key\n"
+    if llm_model:
+        s += f"llm:\n  model: {llm_model}\n  baseUrl: {llm_base_url}\n"
+    return s
 
-LLAMA_STACK_GUARDRAILS_VALUES = {
-    **LLAMA_STACK_VALUES,
-    "eval": {"enabled": True},
-    "rag": {"enabled": True, "milvus": {"service": "milvus-test"}},
+
+CANOPY_GUARDRAILS_BLOCK = {
     "guardrails": {
         "enabled": True,
-        "regex": {"enabled": True, "filter": ["(?i).*fight club.*"]},
-        "hap": {"enabled": True},
-        "prompt_injection": {"enabled": True},
-        "language_detection": {"enabled": True},
+        "endpoint": "http://canopy-guardrails/v1",
+        "model": "llama32",
+        "config": "canopy-guardrails",
     },
 }
-
-def nemo_guardrails_config_yaml() -> str:
-    return """---
-chart_path: charts/nemo-guardrails-orchestrator
-"""
-
-
-def gitops_ogx_guardrails_config_yaml(env: str, username: str) -> str:
-    service = f"milvus-{env}"
-    return f"""---
-chart_path: charts/llama-stack-operator-instance
-models:
-  - name: "llama32"
-    url: "http://llama-32-predictor.ai501.svc.cluster.local:8080/v1"
-rag:
-  enabled: true
-  milvus:
-    service: "{service}"
-guardrails:
-  enabled: true
-"""
-
-
-def gitops_test_backend_guardrails_config_yaml(username: str, cluster_domain: str) -> str:
-    """Backend config for test env with NeMo guardrails (shields) enabled."""
-    return f"""\
-repo_url: https://gitea-gitea.{cluster_domain}/{username}/backend
-chart_path: chart
-summarization:
-  enabled: true
-  endpoint: "http://llama-stack-service:8321/v1"
-  mlflow_prompt: {MLFLOW_PROMPT_NAME}
-  mlflow_prompt_version: latest
-  model: vllm-llama32/llama32
-information-search:
-  enabled: true
-  endpoint: "http://llama-stack-service:8321/v1"
-  model: vllm-llama32/llama32
-  vector_db_id: latest
-  mlflow_prompt: information-search
-  mlflow_prompt_version: latest
-feedback:
-  enabled: true
-shields:
-  enabled: true
-  endpoint: http://canopy-guardrails/v1
-  model: llama32
-  config: canopy-guardrails
-"""
 
 
 # ── Module 8: Agents ──────────────────────────────────────────────────
 
 STUDENT_ASSISTANT_PROMPT = """\
 You are a helpful assistant that helps students with their calendar and studies.
+Today is {datetime.today().strftime('%A %Y-%m-%d')}.
 
 Your workflow:
 
 1. If student asks about their schedule ("What lectures do I have?"):
-  - Call get_upcoming_events
+  - Call calendar_get_upcoming_events once, without a category (it returns every kind of event)
   - Show them the results
   - DONE (don't modify anything)
 
@@ -678,59 +539,38 @@ Your workflow:
   - If knowledge base has relevant information: answer their question with that information, DONE
   - If knowledge base has NO relevant information:
     a) Call find_professors_by_expertise to find an expert
-    b) Call get_events_by_date to check for scheduling conflicts
-    c) Call create_event to schedule a meeting with the professor at a free time
+    b) Call calendar_get_events_by_date to check for scheduling conflicts
+    c) Call calendar_create_event to schedule a meeting with the professor at a free time
     d) Tell the student you scheduled the meeting
 
-When scheduling with create_event:
+3. If student asks to schedule something outdoors (a study group outside, a field trip, a campus walk):
+  a) Call weather_getforecast with latitude "35.7796" and longitude "-78.6382" (our campus)
+  b) Pick the day in the forecast with the best weather, and work out its date from today's date
+  c) Call calendar_create_event on that day from 15:00:00 to 17:00:00. Always set the name (like "Outdoor study group"),
+     the category "Study Group", the level 2, and put the forecast for that day in the content
+  d) Tell the student when you scheduled it and why you picked that day
+  If the forecast is not available, tell the student and do NOT make up the weather.
+
+When scheduling with calendar_create_event:
 - Pick a reasonable time that's free (check with get_events_by_date first)
 - Use these parameters: name, category, level, start_time, end_time, content
 - Do NOT include sid, status, or creation_time
 """
 
+# canopy: calendar API + website from the chart. Students deploy the MCP server from the
+# OpenShift AI MCP catalog; the runner lets the chart create the very same MCPServer.
 MCP_CALENDAR_VALUES = {
-    "calendarApi": {"enabled": True},
-    "calendarFrontend": {"enabled": True},
-    # Students deploy the MCP server from the OpenShift AI MCP catalog; the runner uses the chart (same MCPServer).
     "calendarMcpServer": {"enabled": True, "name": "canopy-calendar-mcp-server"},
 }
 
-LLAMA_STACK_MCP_VALUES = {
-    **LLAMA_STACK_VALUES,
-    "eval": {"enabled": True},
-    "rag": {"enabled": True, "milvus": {"service": "milvus-test"}},
-    "guardrails": {
-        "enabled": True,
-        "regex": {"enabled": True, "filter": ["(?i).*fight club.*"]},
-        "hap": {"enabled": True},
-        "prompt_injection": {"enabled": True},
-        "language_detection": {"enabled": True},
-    },
-    "mcp": {"enabled": True},
-}
-
-
-def gitops_ogx_mcp_config_yaml(env: str, username: str) -> str:
-    service = f"milvus-{env}"
-    return f"""---
-chart_path: charts/llama-stack-operator-instance
-models:
-  - name: "llama32"
-    url: "http://llama-32-predictor.ai501.svc.cluster.local:8080/v1"
-rag:
-  enabled: true
-  milvus:
-    service: "{service}"
-guardrails:
-  enabled: true
-mcp:
-  enabled: true
-"""
+MCP_GATEWAY_SERVERS = [
+    {"name": "calendar", "prefix": "calendar_", "service": "canopy-calendar-mcp-server", "port": 8080, "path": "/mcp"},
+    {"name": "weather", "prefix": "weather_", "service": "mcp-weather", "namespace": "ai501", "port": 80, "path": "/mcp"},
+]
 
 
 def calendar_mcp_config_yaml() -> str:
-    return """---
-repo_url: https://github.com/rhoai-genaiops/mcp.git
+    return """repo_url: https://github.com/rhoai-genaiops/mcp.git
 chart_path: mcp-calendar-app/helm
 fullnameOverride: canopy-mcp-calendar
 calendarMcpServer:
@@ -739,67 +579,25 @@ calendarMcpServer:
 """
 
 
-def gitops_test_backend_agents_config_yaml(username: str, cluster_domain: str) -> str:
-    """Backend config for test env with student-assistant (agents) enabled."""
-    return f"""\
-repo_url: https://gitea-gitea.{cluster_domain}/{username}/backend
-chart_path: chart
-summarization:
-  enabled: true
-  endpoint: "http://llama-stack-service:8321/v1"
-  mlflow_prompt: {MLFLOW_PROMPT_NAME}
-  mlflow_prompt_version: latest
-  model: vllm-llama32/llama32
-information-search:
-  enabled: true
-  endpoint: "http://llama-stack-service:8321/v1"
-  model: vllm-llama32/llama32
-  vector_db_id: latest
-  mlflow_prompt: information-search
-  mlflow_prompt_version: latest
-feedback:
-  enabled: true
-shields:
-  enabled: true
-  endpoint: http://canopy-guardrails/v1
-  model: llama32
-  config: canopy-guardrails
-student-assistant:
-  enabled: true
-  model: vllm-llama32/llama32
-  temperature: 0.1
-  vector_db_id: latest
-  mcp_calendar_url: "http://canopy-calendar-mcp-server:8080/sse"
-  mlflow_prompt: student-assistant
-  mlflow_prompt_version: latest
+def mcp_gateway_config_yaml() -> str:
+    return """chart_path: charts/mcp-gateway
+servers:
+  - name: calendar
+    prefix: calendar_
+    service: canopy-calendar-mcp-server
+    port: 8080
+    path: /mcp
+  - name: weather
+    prefix: weather_
+    service: mcp-weather
+    namespace: ai501
+    port: 80
+    path: /mcp
 """
 
 
 def evals_student_assistant_judge_prompt() -> str:
-    return """\
-You are an expert evaluator judging the quality of a generated answer to a question.
-
-Your task is to decide whether the GENERATED_ANSWER correctly and faithfully answers the QUESTION, compared against the EXPECTED_ANSWER.
-
-A high-quality answer must satisfy ALL of the following criteria:
-- It correctly addresses the QUESTION
-- Its key facts and claims are consistent with the EXPECTED_ANSWER
-- It does not contradict or misrepresent information present in the EXPECTED_ANSWER
-- It is coherent and directly useful as a standalone answer
-
-INPUT:
-{{ inputs }}
-
-GENERATED_ANSWER:
-{{ outputs }}
-
-EXPECTED_ANSWER:
-{{ expectations }}
-
-Answer "yes" if the GENERATED_ANSWER meets all of the criteria above.
-Answer "no" if it gives incorrect information, contradicts the expected answer, or fails to address the question.
-
-Respond with only "yes" or "no"."""
+    return JUDGE_PROMPT
 
 
 def evals_student_assistant_test_yaml() -> str:
@@ -826,19 +624,6 @@ tests:
       expected_result: "Dr. Sarah Chen from the Computer Science department can help you with machine learning. She specializes in Machine Learning, Neural Networks, AI Ethics, and Agentic Workflows. You can reach her at s.chen@university.edu."
       expected_tools:
         - find_professors_by_expertise
-"""
-
-
-def evals_pipeline_unit_tests_config_yaml(username: str, cluster_domain: str) -> str:
-    return f"""---
-chart_path: charts/canopy-evals-pipeline
-USER_NAME: {username}
-CLUSTER_DOMAIN: {cluster_domain}
-kfp:
-  backendUrl: "http://canopy-backend.{username}-test.svc.cluster.local:8000"
-  llmEndpoint: "http://llama-32-predictor.ai501.svc.cluster.local:8080"
-testing:
-  enableUnitTests: true
 """
 
 
@@ -953,88 +738,76 @@ spec:
         - '--gpu-memory-utilization=0.5'
 """
 
-def llama_stack_onprem_values(namespace: str) -> dict:
-    return {
-        **LLAMA_STACK_RAG_VALUES,
-        "models": [
-            {"name": "llama32", "url": "http://llama-32-predictor.ai501.svc.cluster.local:8080/v1"},
-            {"name": "tinyllama", "url": f"http://tinyllama-predictor.{namespace}.svc.cluster.local:8080/v1"},
-        ],
-    }
+
+# canopy-backend / canopy-guardrails upgrades in canopy (Helm "Upgrade" in the console)
+TINYLLAMA_BACKEND_VALUES = {
+    "summarization": {"endpoint": TINYLLAMA_URL, "model": "tinyllama", "max_tokens": 512},
+    "guardrails": {"model": "tinyllama"},
+}
+TINYLLAMA_GUARDRAILS_VALUES = {"llm": {"model": "tinyllama", "baseUrl": TINYLLAMA_URL}}
 
 
 # ── Module 10: Optimization ───────────────────────────────────────────
 
-LLAMA_STACK_FP8_VALUES = {
-    **LLAMA_STACK_VALUES,
-    "eval": {"enabled": True},
-    "rag": {"enabled": True, "milvus": {"service": "milvus-test"}},
-    "guardrails": {
-        "enabled": True,
-        "regex": {"enabled": True, "filter": ["(?i).*fight club.*"]},
-        "hap": {"enabled": True},
-        "prompt_injection": {"enabled": True},
-        "language_detection": {"enabled": True},
-    },
-    "mcp": {"enabled": True},
-    "models": [
-        {"name": "llama32", "url": "http://llama-32-predictor.ai501.svc.cluster.local:8080/v1"},
-        {"name": "llama32-fp8", "url": "http://llama-32-fp8-predictor.ai501.svc.cluster.local:8080/v1"},
-    ],
+FP8_BACKEND_VALUES = {
+    "summarization": {"endpoint": LLAMA32_FP8_URL, "model": "llama32-fp8", "max_tokens": 2048},
+    "guardrails": {"model": "llama32-fp8"},
 }
+FP8_GUARDRAILS_VALUES = {"llm": {"model": "llama32-fp8", "baseUrl": LLAMA32_FP8_URL}}
 
 
-def gitops_ogx_fp8_config_yaml(username: str) -> str:
-    """OGX config with both llama32 and llama32-fp8 models."""
-    return f"""---
-chart_path: charts/llama-stack-operator-instance
-models:
-  - name: "llama32"
-    url: "http://llama-32-predictor.ai501.svc.cluster.local:8080/v1"
-  - name: "llama32-fp8"
-    url: "http://llama-32-fp8-predictor.ai501.svc.cluster.local:8080/v1"
-rag:
-  enabled: true
-  milvus:
-    service: "milvus-test"
-guardrails:
-  enabled: true
-mcp:
-  enabled: true
+# ── Module 11: MaaS ───────────────────────────────────────────────────
+
+def maas_subscription_config_yaml(username: str) -> str:
+    return f"""chart_path: charts/maas-subscription
+USER_NAME: {username}
 """
 
 
-def gitops_test_backend_fp8_config_yaml(username: str, cluster_domain: str) -> str:
-    """Backend config for test env switched to llama32-fp8."""
-    return f"""\
-repo_url: https://gitea-gitea.{cluster_domain}/{username}/backend
-chart_path: chart
-summarization:
-  enabled: true
-  endpoint: "http://llama-stack-service:8321/v1"
-  mlflow_prompt: {MLFLOW_PROMPT_NAME}
-  mlflow_prompt_version: latest
-  model: vllm-llama32-fp8/llama32-fp8
-information-search:
-  enabled: true
-  endpoint: "http://llama-stack-service:8321/v1"
-  model: vllm-llama32-fp8/llama32-fp8
-  vector_db_id: latest
-  mlflow_prompt: information-search
-  mlflow_prompt_version: latest
-feedback:
-  enabled: true
-shields:
-  enabled: true
-  endpoint: http://canopy-guardrails/v1
-  model: llama32
-  config: canopy-guardrails
-student-assistant:
-  enabled: true
-  model: vllm-llama32-fp8/llama32-fp8
-  temperature: 0.1
-  vector_db_id: latest
-  mcp_calendar_url: "http://canopy-calendar-mcp-server:8080/sse"
-  mlflow_prompt: student-assistant
-  mlflow_prompt_version: latest
+def maas_subscription_test_config_yaml(username: str, socratic: bool = False) -> str:
+    extra = (f"""  - name: socratic-model
+    namespace: {username}-toolings
+    tokensPerMinute: 50000
+""" if socratic else "")
+    return f"""chart_path: charts/maas-subscription
+USER_NAME: {username}
+subscription:
+  name: canopy-test
+  displayName: "Canopy test"
+  description: "Canopy in the test environment, including the load tests of the evaluation pipeline"
+  priority: 10
+models:
+  - name: llama32
+    namespace: ai501
+    tokensPerMinute: 200000
+  - name: llama32-fp8
+    namespace: ai501
+    tokensPerMinute: 200000
+""" + extra
+
+
+def maas_backend_values(cluster_domain: str) -> dict:
+    maas = f"https://maas.{cluster_domain}/v1"
+    return {
+        "modelApiKey": {"secretName": "canopy-maas-key", "key": "api_key"},
+        "summarization": {"endpoint": maas, "model": MAAS_FP8_MODEL},
+        "guardrails": {"model": MAAS_FP8_MODEL},
+    }
+
+
+def maas_guardrails_values(cluster_domain: str) -> dict:
+    return {
+        "apiKeySecret": {"name": "canopy-maas-key", "key": "api_key"},
+        "llm": {"baseUrl": f"https://maas.{cluster_domain}/v1", "model": MAAS_FP8_MODEL},
+    }
+
+
+# ── Module 12: Fine-tuning ────────────────────────────────────────────
+
+SOCRATIC_TUTOR_PROMPT = "You are a Socratic tutor. Your role is to guide students to discover answers themselves through thoughtful questions rather than providing direct answers. Ask clarifying questions, prompt critical thinking, and help students explore different angles of their question."
+
+
+def socratic_model_config_yaml(username: str) -> str:
+    return f"""chart_path: charts/maas-model
+USER_NAME: {username}
 """

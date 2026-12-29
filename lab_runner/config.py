@@ -75,8 +75,9 @@ class Config:
         return "opendatahub.io/workbenches=true"
 
     @property
-    def maas_namespace(self) -> str:
-        return f"{self.username}-maas"
+    def maas_url(self) -> str:
+        """Models-as-a-Service gateway (chapter 11)."""
+        return f"https://maas.{self.cluster_domain}"
 
     @property
     def s4_endpoint(self) -> str:

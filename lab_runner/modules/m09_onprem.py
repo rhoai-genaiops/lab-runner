@@ -1,4 +1,4 @@
-"""Module 9: On-Prem Practicum - TinyLlama CPU deployment."""
+"""Module 9: On-Prem Practicum - TinyLlama on CPU, Canopy (canopy env) switched to it."""
 
 from lab_runner.config import Config
 from lab_runner import defaults
@@ -26,7 +26,7 @@ class OnPremModule(Module):
 
         steps: list[Step] = []
 
-        # 1. Apply TinyLlama manifests (Secret + ServingRuntime + InferenceService)
+        # TinyLlama with the product vLLM CPU runtime (the dashboard steps of the chapter)
         steps.append(ApplyManifestStep(
             manifest=defaults.tinyllama_manifests(ns),
             namespace=ns,
@@ -34,22 +34,33 @@ class OnPremModule(Module):
             resource_name="tinyllama",
             description="Apply TinyLlama Secret, ServingRuntime & InferenceService",
         ))
-
-        # 2. Wait for TinyLlama predictor ready
         steps.append(WaitForReadyStep(
             label="serving.kserve.io/inferenceservice=tinyllama",
             namespace=ns,
-            timeout=600,
+            timeout=900,
             description="Wait for TinyLlama predictor ready",
         ))
 
-        # 3. Upgrade llama-stack (add tinyllama model)
+        # Canopy in canopy: summaries and guardrails on TinyLlama
         steps.append(HelmUpgradeStep(
-            release_name="llama-stack-operator-instance",
-            chart=defaults.CHART_LLAMA_STACK,
+            release_name="canopy-backend",
+            chart=defaults.CHART_CANOPY_BACKEND,
             namespace=ns,
-            values=defaults.llama_stack_onprem_values(ns),
-            description="Upgrade LlamaStack (add TinyLlama model)",
+            values=defaults.TINYLLAMA_BACKEND_VALUES,
+            reuse_values=True,
+            verify_key="summarization.model",
+            verify_value="tinyllama",
+            description="Upgrade canopy-backend: summarization on TinyLlama",
+        ))
+        steps.append(HelmUpgradeStep(
+            release_name="canopy-guardrails",
+            chart=defaults.CHART_NEMO_GUARDRAILS,
+            namespace=ns,
+            values=defaults.TINYLLAMA_GUARDRAILS_VALUES,
+            reuse_values=True,
+            verify_key="llm.model",
+            verify_value="tinyllama",
+            description="Upgrade canopy-guardrails: NeMo calls TinyLlama",
         ))
 
         return steps

@@ -123,15 +123,8 @@ def list_modules():
 
     console.print()
     console.print("[dim]Dependency graph:[/dim]")
-    console.print("[dim]  Module 2 (Linguistics)[/dim]")
-    console.print("[dim]    └─ Module 3 (Scale 101)[/dim]")
-    console.print("[dim]        ├─ Module 4 (Scale 201) → Module 5 (RAG) → Module 8 (Agents)[/dim]")
-    console.print("[dim]        ├─ Module 6 (Observability)[/dim]")
-    console.print("[dim]        ├─ Module 7 (Guardrails) ──────────────────┘[/dim]")
-    console.print("[dim]        ├─ Module 9 (On-Prem)[/dim]")
-    console.print("[dim]        ├─ Module 10 (Optimization)[/dim]")
-    console.print("[dim]        └─ Module 12 (Fine-Tuning)[/dim]")
-
+    console.print("[dim]  2 → 3 → 4 → 5 → 6 → 7 → 8 ─┬─ 9[/dim]")
+    console.print("[dim]                           └─ 10 → 11 → 12[/dim]")
 
 if __name__ == "__main__":
     cli()

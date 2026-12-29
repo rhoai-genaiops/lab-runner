@@ -33,7 +33,7 @@ class ObservabilityModule(Module):
             modifications={
                 "toolings/grafana/config.yaml": defaults.grafana_config_yaml(),
             },
-            commit_message="Grafana added",
+            commit_message="📈 Grafana added 📈",
             verify_repo="genaiops-gitops",
             verify_file="toolings/grafana/config.yaml",
             description="Add Grafana config to toolings",
@@ -58,15 +58,16 @@ class ObservabilityModule(Module):
         steps.append(CloneAndModifyStep(
             repo_url=config.gitops_repo_url,
             modifications={
-                "canopy/test/backend/config.yaml": defaults.gitops_test_backend_feedback_config_yaml(
+                # End of the chapter: feedback and A/B testing were tried out and switched off again
+                "canopy/test/backend/config.yaml": defaults.gitops_test_backend_observability_config_yaml(
                     config.username, config.cluster_domain
                 ),
             },
-            commit_message="Enable feedback collection",
+            commit_message="🦋 Challenger promoted to champion 🦋",
             verify_repo="genaiops-gitops",
             verify_file="canopy/test/backend/config.yaml",
-            verify_content="feedback",
-            description="Enable feedback collection in test backend config",
+            verify_content="ab_testing",
+            description="Test backend config after feedback and A/B testing",
         ))
 
         return steps

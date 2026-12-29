@@ -36,16 +36,16 @@ Registry on the live runner is `GET /api/modules`. Dependencies below are what t
 | 2 | — | Canopy UI in `{user}-canopy`, MLflow prompt `summarization` |
 | 3 | 2 | Workbench, backend, GitOps, test and prod Canopy, one summarization trace in `{user}-canopy` |
 | 4 | 3 | S4, DSPA, eval and prompt-promotion pipelines |
-| 5 | 4 | Milvus, Llama Stack, doc ingestion |
-| 6 | 5 | Grafana, feedback on the test backend |
-| 7 | 6 | NeMo Guardrails in test and prod |
-| 8 | 7 | Calendar MCP and student-assistant |
-| 9 | 8 | TinyLlama InferenceService |
-| 10 | 8 | Test backend on the FP8 model |
-| 11 | 10 | LiteMaaS in `{user}-maas`. Does not include 9 |
-| 12 | 3 | Model-registry check only. Does not include 4–11 |
+| 5 | 4 | Milvus (canopy, test, prod), RAG in test and prod, doc ingestion |
+| 6 | 5 | Grafana; test backend after feedback and A/B testing (both off again) |
+| 7 | 6 | NeMo Guardrails in canopy, test and prod; Canopy chat through NeMo |
+| 8 | 7 | Calendar MCP server and MCP Gateway (canopy, test, prod), student assistant in test |
+| 9 | 8 | TinyLlama in canopy; canopy backend and guardrails on TinyLlama |
+| 10 | 8 | FP8 model for canopy and test |
+| 11 | 10 | MaaS subscriptions, Canopy keys (canopy Secret, sealed in test), canopy and test through MaaS. Does not include 9 |
+| 12 | 11 | Socratic tutor published through MaaS and used by test. Needs the chapter 12 notebooks first |
 
-`modules: [11]` runs 2–8, 10, 11. `modules: [12]` runs 2, 3, 12. `up_to: 12` runs every id `<= 12`. Module 1 is not in the runner. Notebooks, extra credit, and the LiteMaaS admin lessons are not automated.
+`modules: [11]` runs 2–8, 10, 11. `modules: [12]` runs 2–8, 10, 11, 12. `up_to: 12` runs every id `<= 12`. Module 1 is not in the runner. Notebooks and extra credit are not automated (the chapter 12 fine-tuning notebooks must run before module 12).
 
 ## Run
 
