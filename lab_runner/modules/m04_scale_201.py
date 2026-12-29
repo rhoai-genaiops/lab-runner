@@ -117,11 +117,13 @@ class Scale201Module(Module):
             description="Create webhook: evals → Tekton event listener",
         ))
 
-        # 10. Create webhook: backend → Tekton event listener
+        # 10. Create webhook: genaiops-gitops → Tekton event listener
+        # (the evals trigger only fires for pushes to `evals` or to
+        # `genaiops-gitops` that modify canopy/test/backend/config.yaml)
         steps.append(CreateGiteaWebhookStep(
-            repo_name="backend",
+            repo_name="genaiops-gitops",
             target_url=evals_el_url,
-            description="Create webhook: backend → Tekton event listener",
+            description="Create webhook: genaiops-gitops → Tekton event listener",
         ))
 
         # 11. Create MLflow webhook: new prompt version → evals pipeline
