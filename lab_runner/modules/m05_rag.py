@@ -6,7 +6,7 @@ from lab_runner.modules.base import Module
 from lab_runner.steps.base import Step
 from lab_runner.steps.kube_step import WaitForArgoCDAppsStep, WaitForReadyStep
 from lab_runner.steps.git_step import CloneAndModifyStep
-from lab_runner.steps.webhook_step import ConfigureS4WebhookStep, UploadDocumentToS4Step
+from lab_runner.steps.webhook_step import ConfigureS4WebhookStep, UploadDocumentToS4Step, WaitForS4BucketStep
 from lab_runner.steps.verify_step import CheckPodRunningStep
 from lab_runner.steps.mlflow_step import CreateMLflowPromptStep
 from lab_runner.steps.helm_step import HelmInstallStep
@@ -133,6 +133,10 @@ class RAGModule(Module):
             label="eventlistener=canopy-doc-ingestion-event-listener",
             namespace=toolings_ns,
             description="Wait for doc-ingestion EventListener pod ready",
+        ))
+        steps.append(WaitForS4BucketStep(
+            bucket="documents",
+            description="Wait for the S4 documents bucket",
         ))
         steps.append(ConfigureS4WebhookStep(
             bucket="documents",

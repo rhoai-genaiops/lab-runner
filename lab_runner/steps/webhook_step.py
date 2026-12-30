@@ -157,6 +157,51 @@ class ConfigureS4WebhookStep(Step):
         return StepResult.success()
 
 
+class WaitForS4BucketStep(Step):
+    """Wait until a bucket exists in the toolings S4.
+
+    Buckets are added through GitOps (the S4 chart's bucket job runs on Argo CD sync), so they
+    show up a little after the config push. A notification saved before its bucket exists never
+    takes effect, and uploads fail with NoSuchBucket.
+    """
+
+    def __init__(self, bucket: str, timeout: int = 600, description: str | None = None):
+        self.bucket = bucket
+        self.timeout = timeout
+        self.description = description or f"Wait for S4 bucket '{bucket}'"
+        self.active_description = f"Waiting for S4 bucket {bucket}..."
+
+    def verify(self, config: Config) -> bool:
+        return False  # Always check
+
+    def run(self, config: Config) -> StepResult:
+        import boto3
+        from botocore.config import Config as BotoConfig
+
+        creds = _get_s4_credentials(config.toolings_namespace)
+        if not creds:
+            return StepResult.failed("Could not read S3 keys from the s4-credentials secret")
+        s3 = boto3.client(
+            "s3",
+            endpoint_url=f"https://s4-api-{config.toolings_namespace}.{config.cluster_domain}",
+            aws_access_key_id=creds["AWS_ACCESS_KEY_ID"],
+            aws_secret_access_key=creds["AWS_SECRET_ACCESS_KEY"],
+            region_name="us-east-1",
+            config=BotoConfig(signature_version="s3v4"),
+            verify=False,
+        )
+        deadline = time.time() + self.timeout
+        last_err = ""
+        while time.time() < deadline:
+            try:
+                s3.head_bucket(Bucket=self.bucket)
+                return StepResult.success(output=f"Bucket {self.bucket} exists")
+            except Exception as e:
+                last_err = str(e)
+            time.sleep(10)
+        return StepResult.failed(f"Bucket {self.bucket} not found after {self.timeout}s: {last_err}")
+
+
 class UploadDocumentToS4Step(Step):
     """Download a PDF from the RDU website and upload it to an S4 bucket.
 
