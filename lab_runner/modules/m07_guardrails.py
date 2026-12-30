@@ -33,11 +33,11 @@ class GuardrailsModule(Module):
 
         # canopy: NeMo Guardrails from the Helm catalog, then send Canopy's chat through it
         steps.append(HelmInstallStep(
-            release_name="canopy-guardrails",
+            release_name="nemo-guardrails-orchestrator",
             chart=defaults.CHART_NEMO_GUARDRAILS,
             namespace=ns,
             values={},
-            description="Install NeMo Guardrails (canopy-guardrails) in canopy",
+            description="Install NeMo Guardrails (nemo-guardrails-orchestrator) in canopy",
         ))
         steps.append(WaitForReadyStep(
             label="app=canopy-guardrails",

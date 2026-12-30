@@ -56,14 +56,14 @@ class MaaSModule(Module):
             description="Create API key 'canopy-experiments' into Secret canopy-maas-key (canopy)",
         ))
         steps.append(HelmUpgradeStep(
-            release_name="canopy-guardrails",
+            release_name="nemo-guardrails-orchestrator",
             chart=defaults.CHART_NEMO_GUARDRAILS,
             namespace=ns,
             values=defaults.maas_guardrails_values(d),
             reuse_values=True,
             verify_key="llm.model",
             verify_value=defaults.MAAS_FP8_MODEL,
-            description="Upgrade canopy-guardrails: NeMo calls the model through MaaS",
+            description="Upgrade nemo-guardrails-orchestrator: NeMo calls the model through MaaS",
         ))
         steps.append(HelmUpgradeStep(
             release_name="canopy-backend",

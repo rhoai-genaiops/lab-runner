@@ -739,7 +739,7 @@ spec:
 """
 
 
-# canopy-backend / canopy-guardrails upgrades in canopy (Helm "Upgrade" in the console)
+# canopy-backend / nemo-guardrails-orchestrator upgrades in canopy (Helm "Upgrade" in the console)
 TINYLLAMA_BACKEND_VALUES = {
     "summarization": {"endpoint": TINYLLAMA_URL, "model": "tinyllama", "max_tokens": 512},
     "guardrails": {"model": "tinyllama"},

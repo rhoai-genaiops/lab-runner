@@ -53,14 +53,14 @@ class OnPremModule(Module):
             description="Upgrade canopy-backend: summarization on TinyLlama",
         ))
         steps.append(HelmUpgradeStep(
-            release_name="canopy-guardrails",
+            release_name="nemo-guardrails-orchestrator",
             chart=defaults.CHART_NEMO_GUARDRAILS,
             namespace=ns,
             values=defaults.TINYLLAMA_GUARDRAILS_VALUES,
             reuse_values=True,
             verify_key="llm.model",
             verify_value="tinyllama",
-            description="Upgrade canopy-guardrails: NeMo calls TinyLlama",
+            description="Upgrade nemo-guardrails-orchestrator: NeMo calls TinyLlama",
         ))
 
         return steps

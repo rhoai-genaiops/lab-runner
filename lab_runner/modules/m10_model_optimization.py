@@ -41,14 +41,14 @@ class ModelOptimizationModule(Module):
             description="Upgrade canopy-backend: summarization on FP8",
         ))
         steps.append(HelmUpgradeStep(
-            release_name="canopy-guardrails",
+            release_name="nemo-guardrails-orchestrator",
             chart=defaults.CHART_NEMO_GUARDRAILS,
             namespace=ns,
             values=defaults.FP8_GUARDRAILS_VALUES,
             reuse_values=True,
             verify_key="llm.model",
             verify_value="llama32-fp8",
-            description="Upgrade canopy-guardrails: NeMo calls FP8",
+            description="Upgrade nemo-guardrails-orchestrator: NeMo calls FP8",
         ))
 
         # test
