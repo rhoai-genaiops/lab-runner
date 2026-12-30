@@ -13,7 +13,11 @@ RUN curl -sL https://mirror.openshift.com/pub/openshift-v4/x86_64/clients/ocp/st
 
 WORKDIR /opt/app-root/src
 COPY . .
-RUN pip install --no-cache-dir .
+RUN pip install --no-cache-dir . && \
+    # OpenShift runs the pod with a random UID in group 0: no root-owned leftovers in HOME
+    # (e.g. .cache from an emulated build), and HOME writable for helm/git caches.
+    rm -rf /opt/app-root/src/.cache && \
+    chgrp -R 0 /opt/app-root/src && chmod -R g+rwX /opt/app-root/src
 
 EXPOSE 8080
 
