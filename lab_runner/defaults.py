@@ -377,7 +377,10 @@ chart_path: charts/dspa
 """
 
 
-def evals_pipeline_config_yaml(username: str, cluster_domain: str, unit_tests: bool = False) -> str:
+def evals_pipeline_config_yaml(username: str, cluster_domain: str, unit_tests: bool = False,
+                               collection_promotion: bool = False) -> str:
+    # ch5 turns on collectionPromotion (PR to prod for new collections), ch8 adds unit tests
+    promotion = "collectionPromotion:\n  enabled: true\n" if collection_promotion else ""
     testing = "testing:\n  enableUnitTests: true\n" if unit_tests else ""
     return f"""---
 chart_path: charts/canopy-evals-pipeline
@@ -386,7 +389,7 @@ CLUSTER_DOMAIN: {cluster_domain}
 kfp:
   backendUrl: http://canopy-backend.{username}-test.svc.cluster.local:8000
   llmEndpoint: "{LLAMA32_BASE}"
-""" + testing
+""" + promotion + testing
 
 
 def prompt_promotion_pipeline_config_yaml(username: str, cluster_domain: str) -> str:

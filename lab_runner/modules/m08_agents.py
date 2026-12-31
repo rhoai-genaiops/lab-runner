@@ -93,7 +93,7 @@ class AgentsModule(Module):
         steps.append(CloneAndModifyStep(
             repo_url=config.gitops_repo_url,
             modifications={
-                "toolings/evaluation-pipeline/config.yaml": defaults.evals_pipeline_config_yaml(u, d, unit_tests=True),
+                "toolings/evaluation-pipeline/config.yaml": defaults.evals_pipeline_config_yaml(u, d, unit_tests=True, collection_promotion=True),
             },
             commit_message="1️⃣ Enabled unit tests 1️⃣",
             verify_repo="genaiops-gitops",

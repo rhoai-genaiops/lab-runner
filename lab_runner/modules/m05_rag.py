@@ -129,6 +129,19 @@ class RAGModule(Module):
             timeout=300,
             description="Wait for doc ingestion pipeline deployed",
         ))
+        # Promote new collections to prod with a PR once they pass the evals in test
+        steps.append(CloneAndModifyStep(
+            repo_url=config.gitops_repo_url,
+            modifications={
+                "toolings/evaluation-pipeline/config.yaml": defaults.evals_pipeline_config_yaml(
+                    u, d, collection_promotion=True),
+            },
+            commit_message="🚀 Promote new collections to prod with a PR 🚀",
+            verify_repo="genaiops-gitops",
+            verify_file="toolings/evaluation-pipeline/config.yaml",
+            verify_content="collectionPromotion",
+            description="Enable collection promotion in the evaluation pipeline",
+        ))
         steps.append(CheckPodRunningStep(
             label="eventlistener=canopy-doc-ingestion-event-listener",
             namespace=toolings_ns,
