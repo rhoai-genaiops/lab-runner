@@ -1,15 +1,16 @@
-"""Module 5: Grounded AI (RAG) - Milvus, OGX, document ingestion."""
+"""Module 5: Grounded AI (RAG) - Milvus, shared embedding model, document ingestion."""
 
 from lab_runner.config import Config
 from lab_runner import defaults
 from lab_runner.modules.base import Module
 from lab_runner.steps.base import Step
-from lab_runner.steps.kube_step import ApplyManifestStep, WaitForArgoCDAppsStep, WaitForReadyStep
+from lab_runner.steps.kube_step import WaitForArgoCDAppsStep, WaitForReadyStep
 from lab_runner.steps.git_step import CloneAndModifyStep
-from lab_runner.steps.webhook_step import ConfigureMinIOWebhookStep, UploadDocumentToMinIOStep
+from lab_runner.steps.webhook_step import ConfigureS4WebhookStep, UploadDocumentToS4Step, WaitForS4BucketStep
 from lab_runner.steps.verify_step import CheckPodRunningStep
 from lab_runner.steps.mlflow_step import CreateMLflowPromptStep
 from lab_runner.steps.helm_step import HelmInstallStep
+from lab_runner.steps.rag_step import PinProdCollectionStep
 
 
 class RAGModule(Module):
@@ -29,23 +30,35 @@ class RAGModule(Module):
         ns = config.namespace
         toolings_ns = config.toolings_namespace
         test_ns = config.test_namespace
+        u, d = config.username, config.cluster_domain
 
         steps: list[Step] = []
 
-        # 1. Add Milvus configs for test and prod
+        # Vector databases: Milvus in canopy (Helm), test and prod (GitOps)
+        steps.append(HelmInstallStep(
+            release_name="milvus",
+            chart=defaults.CHART_MILVUS,
+            namespace=ns,
+            values={},
+            description="Install Milvus in canopy",
+        ))
+        steps.append(WaitForReadyStep(
+            label="app.kubernetes.io/instance=milvus,component=standalone",
+            namespace=ns,
+            timeout=600,
+            description="Wait for Milvus ready in canopy",
+        ))
         steps.append(CloneAndModifyStep(
             repo_url=config.gitops_repo_url,
             modifications={
-                "canopy/test/milvus/config.yaml": defaults.milvus_config_yaml("test"),
-                "canopy/prod/milvus/config.yaml": defaults.milvus_config_yaml("prod"),
+                "canopy/test/milvus/config.yaml": defaults.milvus_config_yaml(),
+                "canopy/prod/milvus/config.yaml": defaults.milvus_config_yaml(),
             },
-            commit_message="Add Milvus test & prod vector databases",
+            commit_message="📊 ADD - Milvus test & prod vector databases 📊",
             verify_repo="genaiops-gitops",
             verify_file="canopy/test/milvus/config.yaml",
             description="Add Milvus configs for test and prod",
         ))
-
-        # 2. Wait for Milvus ArgoCD apps
         steps.append(WaitForArgoCDAppsStep(
             app_names=["milvus-test", "milvus-prod"],
             namespace=toolings_ns,
@@ -53,147 +66,18 @@ class RAGModule(Module):
             description="Wait for Milvus deployed in test and prod",
         ))
 
-        # 3. Create ExternalName service so milvus-test resolves across namespaces
-        steps.append(ApplyManifestStep(
-            manifest=defaults.milvus_externalname_manifest("milvus-test", test_ns),
-            namespace=ns,
-            resource_type="service",
-            resource_name="milvus-test",
-            description="Create Milvus ExternalName service in canopy",
-        ))
-
-        # 4. Install llama-stack (OGX) in userX-canopy
-        steps.append(HelmInstallStep(
-            release_name="llama-stack-operator-instance",
-            chart=defaults.CHART_LLAMA_STACK,
-            namespace=ns,
-            values=defaults.LLAMA_STACK_RAG_VALUES,
-            description="Install LlamaStack (OGX) in canopy namespace",
-        ))
-
-        # 5. Wait for llama-stack ready
-        steps.append(WaitForReadyStep(
-            label="app=llama-stack",
-            namespace=ns,
-            description="Wait for LlamaStack ready in canopy",
-        ))
-
-        # 3. Add OGX (llama-stack-operator-instance) configs for test and prod
+        # Documents bucket in S4
         steps.append(CloneAndModifyStep(
             repo_url=config.gitops_repo_url,
-            modifications={
-                "canopy/test/ogx/config.yaml": defaults.gitops_ogx_config_yaml("test", config.username),
-                "canopy/prod/ogx/config.yaml": defaults.gitops_ogx_config_yaml("prod", config.username),
-            },
-            commit_message="Add Open GenAI Stack instances",
+            modifications={"toolings/s4/config.yaml": defaults.s4_documents_config_yaml()},
+            commit_message="🪣 ADD - document bucket 🪣",
             verify_repo="genaiops-gitops",
-            verify_file="canopy/test/ogx/config.yaml",
-            verify_content="rag",
-            description="Add OGX (llama-stack) configs for test and prod",
-        ))
-
-        # 4. Wait for OGX ArgoCD apps
-        steps.append(WaitForArgoCDAppsStep(
-            app_names=["ogx-test", "ogx-prod"],
-            namespace=toolings_ns,
-            timeout=600,
-            description="Wait for OGX deployed in test and prod",
-        ))
-
-        # 5. Add documents bucket to MinIO tooling config
-        steps.append(CloneAndModifyStep(
-            repo_url=config.gitops_repo_url,
-            modifications={
-                "toolings/minio/config.yaml": defaults.minio_documents_config_yaml(),
-            },
-            commit_message="Add document bucket",
-            verify_repo="genaiops-gitops",
-            verify_file="toolings/minio/config.yaml",
+            verify_file="toolings/s4/config.yaml",
             verify_content="documents",
-            description="Add documents bucket to MinIO tooling config",
+            description="Add documents bucket to S4 tooling config",
         ))
 
-        # 6. Enable information-search in test and prod backend gitops config
-        steps.append(CloneAndModifyStep(
-            repo_url=config.gitops_repo_url,
-            modifications={
-                "canopy/test/backend/config.yaml": defaults.gitops_test_backend_rag_config_yaml(
-                    config.username, config.cluster_domain
-                ),
-                "canopy/prod/backend/config.yaml": defaults.gitops_prod_backend_rag_config_yaml(
-                    config.username, config.cluster_domain
-                ),
-            },
-            commit_message="Add RAG feature to test and prod",
-            verify_repo="genaiops-gitops",
-            verify_file="canopy/test/backend/config.yaml",
-            verify_content="information-search",
-            description="Enable information-search in test and prod backend gitops config",
-        ))
-
-        # 7. Create evals/information-search test files
-        steps.append(CloneAndModifyStep(
-            repo_url=config.evals_repo_url,
-            modifications={
-                "information-search/information_search_tests.yaml": defaults.evals_information_search_test_yaml(),
-                "information-search/judge_prompt.txt": defaults.evals_information_search_judge_prompt(),
-            },
-            commit_message="RAG eval added",
-            verify_repo="evals",
-            verify_file="information-search/information_search_tests.yaml",
-            description="Add information-search eval test files",
-        ))
-
-        # 8. Add doc-ingestion-pipeline tooling config
-        steps.append(CloneAndModifyStep(
-            repo_url=config.gitops_repo_url,
-            modifications={
-                "toolings/doc-ingestion-pipeline/config.yaml": defaults.doc_ingestion_pipeline_config_yaml(
-                    config.username, config.cluster_domain
-                ),
-            },
-            commit_message="RAG doc ingestion pipeline added",
-            verify_repo="genaiops-gitops",
-            verify_file="toolings/doc-ingestion-pipeline/config.yaml",
-            description="Add doc ingestion pipeline to toolings",
-        ))
-
-        # 9. Wait for doc-ingestion-pipeline ArgoCD app
-        steps.append(WaitForArgoCDAppsStep(
-            app_names=["doc-ingestion-pipeline"],
-            namespace=toolings_ns,
-            timeout=300,
-            description="Wait for doc ingestion pipeline deployed",
-        ))
-
-        # 9.5 Wait for doc-ingestion EventListener pod to be ready
-        steps.append(CheckPodRunningStep(
-            label="eventlistener=canopy-doc-ingestion-event-listener",
-            namespace=toolings_ns,
-            description="Wait for doc-ingestion EventListener pod ready",
-        ))
-
-        # 10. Configure MinIO webhook: documents bucket → doc ingestion Tekton pipeline
-        doc_ingestion_el_url = (
-            f"http://el-canopy-doc-ingestion-event-listener"
-            f".{toolings_ns}.svc.cluster.local:8080"
-        )
-        steps.append(ConfigureMinIOWebhookStep(
-            bucket="documents",
-            webhook_id="doc-ingestion-webhook",
-            endpoint_url=doc_ingestion_el_url,
-            events=["put"],
-            description="Configure MinIO webhook: documents → doc ingestion pipeline",
-        ))
-
-        # 11. Upload sample document to MinIO to trigger ingestion pipeline
-        steps.append(UploadDocumentToMinIOStep(
-            bucket="documents",
-            doc_filename="biotechnology-syllabus-240-ects.pdf",
-            description="Upload PDF to MinIO documents bucket",
-        ))
-
-        # 12. Register information-search prompt in toolings MLflow (with prod alias)
+        # information-search prompt (prod alias) and the RAG feature in test and prod
         steps.append(CreateMLflowPromptStep(
             name=defaults.INFORMATION_SEARCH_PROMPT_NAME,
             template=defaults.INFORMATION_SEARCH_PROMPT,
@@ -202,12 +86,88 @@ class RAGModule(Module):
             commit_message="Production information-search prompt",
             description=f"Register '{defaults.INFORMATION_SEARCH_PROMPT_NAME}' prompt in {toolings_ns} MLflow (alias: prod)",
         ))
+        steps.append(CloneAndModifyStep(
+            repo_url=config.gitops_repo_url,
+            modifications={
+                "canopy/test/backend/config.yaml": defaults.gitops_test_backend_rag_config_yaml(u, d),
+                "canopy/prod/backend/config.yaml": defaults.gitops_prod_backend_rag_config_yaml(u, d),
+            },
+            commit_message="🔨 RAG feature added 🔨",
+            verify_repo="genaiops-gitops",
+            verify_file="canopy/test/backend/config.yaml",
+            verify_content="milvus_uri",
+            description="Enable information-search in test and prod backend",
+        ))
 
-        # 13. Verify Milvus running in test
+        # RAG evals
+        steps.append(CloneAndModifyStep(
+            repo_url=config.evals_repo_url,
+            modifications={
+                "information-search/information_search_tests.yaml": defaults.evals_information_search_test_yaml(),
+                "information-search/judge_prompt.txt": defaults.evals_information_search_judge_prompt(),
+            },
+            commit_message="🥼 RAG eval added 🥼",
+            verify_repo="evals",
+            verify_file="information-search/information_search_tests.yaml",
+            description="Add information-search eval test files",
+        ))
+
+        # End to end: document ingestion pipeline triggered by the S4 documents bucket
+        steps.append(CloneAndModifyStep(
+            repo_url=config.gitops_repo_url,
+            modifications={
+                "toolings/doc-ingestion-pipeline/config.yaml": defaults.doc_ingestion_pipeline_config_yaml(u, d),
+            },
+            commit_message="🦁 RAG doc ingestion pipeline added 🦁",
+            verify_repo="genaiops-gitops",
+            verify_file="toolings/doc-ingestion-pipeline/config.yaml",
+            description="Add doc ingestion pipeline to toolings",
+        ))
+        steps.append(WaitForArgoCDAppsStep(
+            app_names=["doc-ingestion-pipeline"],
+            namespace=toolings_ns,
+            timeout=300,
+            description="Wait for doc ingestion pipeline deployed",
+        ))
+        # Promote new collections to prod with a PR once they pass the evals in test
+        steps.append(CloneAndModifyStep(
+            repo_url=config.gitops_repo_url,
+            modifications={
+                "toolings/evaluation-pipeline/config.yaml": defaults.evals_pipeline_config_yaml(
+                    u, d, collection_promotion=True),
+            },
+            commit_message="🚀 Promote new collections to prod with a PR 🚀",
+            verify_repo="genaiops-gitops",
+            verify_file="toolings/evaluation-pipeline/config.yaml",
+            verify_content="collectionPromotion",
+            description="Enable collection promotion in the evaluation pipeline",
+        ))
         steps.append(CheckPodRunningStep(
-            label="app.kubernetes.io/name=milvus",
-            namespace=test_ns,
-            description="Verify Milvus running in test",
+            label="eventlistener=canopy-doc-ingestion-event-listener",
+            namespace=toolings_ns,
+            description="Wait for doc-ingestion EventListener pod ready",
+        ))
+        steps.append(WaitForS4BucketStep(
+            bucket="documents",
+            description="Wait for the S4 documents bucket",
+        ))
+        steps.append(ConfigureS4WebhookStep(
+            bucket="documents",
+            webhook_id="doc-ingestion-webhook",
+            endpoint_url=f"http://el-canopy-doc-ingestion-event-listener.{toolings_ns}.svc.cluster.local:8080",
+            events=["s3:ObjectCreated:*"],
+            description="Configure S4 webhook: documents → doc ingestion pipeline",
+        ))
+        steps.append(UploadDocumentToS4Step(
+            bucket="documents",
+            doc_filename="biotechnology-syllabus-240-ects.pdf",
+            description="Upload PDF to S4 documents bucket",
+        ))
+
+        # The pipeline ingests into test and prod; prod gets pinned to that collection
+        steps.append(PinProdCollectionStep(
+            render_config=defaults.gitops_prod_backend_rag_config_yaml,
+            description="Pin prod backend to the ingested collection",
         ))
 
         return steps

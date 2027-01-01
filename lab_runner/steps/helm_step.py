@@ -63,8 +63,10 @@ class HelmUpgradeStep(Step):
         values: dict | None = None,
         verify_key: str | None = None,
         verify_value: object = None,
+        reuse_values: bool = False,
         description: str | None = None,
     ):
+        self.reuse_values = reuse_values
         self.release_name = release_name
         self.chart = chart
         self.namespace = namespace
@@ -91,6 +93,7 @@ class HelmUpgradeStep(Step):
                 self.namespace,
                 values=self.values,
                 install=True,
+                reuse_values=self.reuse_values,
             )
             return StepResult.success(output=output)
         except Exception as e:

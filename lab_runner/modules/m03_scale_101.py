@@ -85,8 +85,8 @@ class Scale101Module(Module):
             namespace=ns,
             values=ui_values,
             verify_key="image.tag",
-            verify_value="0.12",
-            description="Upgrade Canopy UI (add backend, image 0.12)",
+            verify_value=defaults.CANOPY_UI_TAG,
+            description=f"Upgrade Canopy UI (add backend, image {defaults.CANOPY_UI_TAG})",
         ))
 
         # 10. Wait for UI redeployed
@@ -102,7 +102,7 @@ class Scale101Module(Module):
             modifications={
                 "appset-toolings.yaml": defaults.appset_toolings_yaml(config.username, config.cluster_domain),
                 "toolings/bootstrap/config.yaml": defaults.bootstrap_config_yaml(config.username),
-                "toolings/minio/config.yaml": defaults.minio_toolings_config_yaml(),
+                "toolings/s4/config.yaml": defaults.s4_toolings_config_yaml(),
             },
             commit_message="Configure toolings ApplicationSet with user values",
             verify_repo="genaiops-gitops",
@@ -122,7 +122,7 @@ class Scale101Module(Module):
 
         # 13. Wait for ArgoCD tooling apps
         steps.append(WaitForArgoCDAppsStep(
-            app_names=["bootstrap", "minio"],
+            app_names=["bootstrap", "s4"],
             namespace=toolings_ns,
             timeout=300,
             description="Wait for tooling ArgoCD apps to sync",
@@ -186,7 +186,7 @@ class Scale101Module(Module):
             description="Apply prod ApplicationSet",
         ))
 
-        # 18. Wait for test/prod ArgoCD apps (no llama-stack — pre-deployed platform infra)
+        # 18. Wait for test/prod ArgoCD apps
         steps.append(WaitForArgoCDAppsStep(
             app_names=["frontend-test", "backend-test", "frontend-prod", "backend-prod"],
             namespace=toolings_ns,

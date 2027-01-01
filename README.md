@@ -11,16 +11,18 @@ Lab Runner automates the hands-on steps from each workshop module: Helm installs
 | ID | Name | Dependencies | Steps |
 |----|------|-------------|-------|
 | 2 | Linguistics | — | Canopy UI + route verification |
-| 3 | Ready to Scale 101 | 2 | LlamaStack, Playground, Workbench, Backend, GitOps pipeline, ArgoCD ApplicationSets |
-| 4 | Ready to Scale 201 | 3 | Evals, MinIO, DSPA, Tekton pipeline, webhooks |
-| 5 | Grounded AI (RAG) | 4 | Milvus, RAG config, doc ingestion pipeline, MinIO webhook, PDF upload |
-| 6 | Observability | 3 | Grafana dashboard via ArgoCD |
-| 7 | Guardrails | 3 | Guardrails Orchestrator, safety shields |
-| 8 | Agents | 5, 7 | MCP Calendar, student-assistant agent, evals |
-| 9 | On-Prem Practicum | 8 | TinyLlama CPU inference, ServingRuntime |
-| 10 | Model Optimization | 8 | FP8 quantized model integration |
-| 11 | MaaS | 9, 10 | LiteMaaS deployment (project creation, Helm install) |
-| 12 | Fine-Tuning | 3 | Model Registry verification (notebook-driven) |
+| 3 | Ready to Scale 101 | 2 | Workbench, Backend, GitOps pipeline, ArgoCD ApplicationSets |
+| 4 | Ready to Scale 201 | 3 | Evals, S4, DSPA, Tekton pipeline, webhooks |
+| 5 | Grounded AI (RAG) | 4 | Milvus (canopy, test, prod), RAG config, doc ingestion pipeline, S4 webhook, PDF upload |
+| 6 | Observability | 5 | Grafana via ArgoCD, test backend after feedback / A/B testing |
+| 7 | Guardrails | 6 | NeMo Guardrails in canopy, test and prod |
+| 8 | Agents | 7 | Calendar MCP server, MCP Gateway, student-assistant agent, evals |
+| 9 | On-Prem Practicum | 8 | TinyLlama on the OpenShift AI vLLM CPU runtime, Canopy on TinyLlama |
+| 10 | Model Optimization | 8 | FP8 quantized model in canopy and test |
+| 11 | MaaS | 10 | OpenShift AI Models-as-a-Service: subscriptions, API keys, sealed secret, Canopy through the gateway |
+| 12 | Fine-Tuning | 11 | Socratic tutor published through MaaS (after the chapter 12 notebooks) |
+
+Charts come from the `main` branch of the rhoai-genaiops repos, for both the Helm installs and the ApplicationSets' default `targetRevision`. To test another branch, set `LAB_RUNNER_CHARTS_REF` (e.g. `LAB_RUNNER_CHARTS_REF=ocp5-rhoai36`).
 
 ## Quick Start
 
@@ -30,6 +32,7 @@ Lab Runner automates the hands-on steps from each workshop module: Helm installs
 - `oc` CLI (logged in to the target OpenShift cluster)
 - `helm` CLI
 - `git` CLI
+- `kubeseal` CLI (module 11)
 
 ### Install
 
@@ -42,13 +45,13 @@ pip install -e .
 
 ```bash
 # Run a single module
-lab-runner run -u <username> -p <password> -d <cluster_domain> -m 2
+lab-runner run -u <username> -p <password> -c <cluster_domain> -m 2
 
 # Run up to module 5 (resolves dependencies: 2 → 3 → 4 → 5)
-lab-runner run -u <username> -p <password> -d <cluster_domain> --up-to 5
+lab-runner run -u <username> -p <password> -c <cluster_domain> --up-to 5
 
 # Check status of all modules
-lab-runner status -u <username> -p <password> -d <cluster_domain>
+lab-runner status -u <username> -p <password> -c <cluster_domain>
 
 # List available modules
 lab-runner list
@@ -110,7 +113,7 @@ lab_runner/
 │   ├── helm_step.py    # HelmInstallStep, HelmUpgradeStep
 │   ├── kube_step.py    # ApplyManifest, WaitForReady, WaitForArgoCD, CreateNotebook
 │   ├── git_step.py     # CloneAndModify, CloneInsideWorkbench
-│   ├── webhook_step.py # Gitea webhooks, MinIO webhook
+│   ├── webhook_step.py # Gitea webhooks, S4 webhook
 │   └── verify_step.py  # Route, pod, helm release, resource checks
 └── clients/            # Low-level API wrappers
     ├── openshift.py    # oc CLI wrapper

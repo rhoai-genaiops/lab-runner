@@ -5,7 +5,7 @@ import os
 # Internal cluster URL used when running inside OpenShift.
 # Override with MLFLOW_TRACKING_URI env var for local testing
 # (e.g. export MLFLOW_TRACKING_URI=https://mlflow-<ns>.apps.<cluster_domain>).
-_DEFAULT_TRACKING_URI = "https://mlflow.redhat-ods-applications.svc.cluster.local:8443"
+_DEFAULT_TRACKING_URI = "https://mlflow.redhat-ods-applications.svc.cluster.local:8443/mlflow"
 SA_TOKEN_PATH = "/run/secrets/kubernetes.io/serviceaccount/token"
 
 

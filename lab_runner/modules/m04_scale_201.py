@@ -1,4 +1,4 @@
-"""Module 4: Ready to Scale 201 - Evaluation pipeline, MinIO, DSPA, prompt promotion."""
+"""Module 4: Ready to Scale 201 - Evaluation pipeline, S4, DSPA, prompt promotion."""
 
 from lab_runner.config import Config
 from lab_runner import defaults
@@ -34,20 +34,20 @@ class Scale201Module(Module):
 
         steps: list[Step] = []
 
-        # 1. Install MinIO
+        # 1. Install S4
         steps.append(HelmInstallStep(
-            release_name="minio",
-            chart=defaults.CHART_MINIO,
+            release_name="s4",
+            chart=defaults.CHART_S4,
             namespace=ns,
-            values=defaults.MINIO_VALUES,
-            description="Install MinIO",
+            values={},  # chart defaults, as in the instructions
+            description="Install S4",
         ))
 
-        # 2. Wait for MinIO
+        # 2. Wait for S4
         steps.append(WaitForReadyStep(
-            label="app=minio",
+            label="app=s4",
             namespace=ns,
-            description="Wait for MinIO ready",
+            description="Wait for S4 ready",
         ))
 
         # 3. Install DSPA
@@ -55,7 +55,7 @@ class Scale201Module(Module):
             release_name="dspa",
             chart=defaults.CHART_DSPA,
             namespace=ns,
-            values=defaults.DSPA_VALUES,
+            values={},
             description="Install DSPA",
         ))
 
@@ -117,18 +117,20 @@ class Scale201Module(Module):
             description="Create webhook: evals → Tekton event listener",
         ))
 
-        # 10. Create webhook: backend → Tekton event listener
+        # 10. Create webhook: genaiops-gitops → Tekton event listener
+        # (the evals trigger only fires for pushes to `evals` or to
+        # `genaiops-gitops` that modify canopy/test/backend/config.yaml)
         steps.append(CreateGiteaWebhookStep(
-            repo_name="backend",
+            repo_name="genaiops-gitops",
             target_url=evals_el_url,
-            description="Create webhook: backend → Tekton event listener",
+            description="Create webhook: genaiops-gitops → Tekton event listener",
         ))
 
         # 11. Create MLflow webhook: new prompt version → evals pipeline
         steps.append(CreateMLflowWebhookStep(
             webhook_name=f"{config.username}-canopy-evals",
             url=evals_el_route,
-            events=["prompt.created", "prompt_version.created"],
+            events=["prompt_version.created"],
             namespace=toolings_ns,
             webhook_description="Triggers evaluation pipeline when new prompt versions are created",
             description="Create MLflow webhook: prompt version → evals pipeline",
